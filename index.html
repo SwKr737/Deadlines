@@ -98,16 +98,19 @@
   .text:focus:empty::before { content: attr(data-placeholder); color: var(--dimmer); pointer-events: none; }
   .below { min-height: 160px; }
 
-  /* Toolbar above the keyboard while you edit a line */
+  /* Toolbar above the keyboard while you edit a line (placed from the visible part of the screen, see placeToolbar) */
   #toolbar {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 6px; align-items: center;
-    padding: 7px 10px calc(7px + var(--bottom)); background: rgba(28, 26, 40, 0.97);
+    position: fixed; left: 0; right: 0; top: 0; z-index: 20; display: flex; gap: 5px; align-items: center;
+    padding: 7px 8px calc(7px + var(--bottom)); background: #1c1a28;
     border-top: 1px solid var(--hair); overflow-x: auto;
   }
   #toolbar.raised { padding-bottom: 7px; }
+  /* Centred when there's room; scrolls from the first button when there isn't. */
+  #toolbar button:first-child { margin-left: auto; }
+  #toolbar button:last-child { margin-right: auto; }
   #toolbar button {
-    flex: none; height: 34px; padding: 0 12px; border-radius: 17px; background: rgba(255, 255, 255, 0.1);
-    font-size: 13px; font-weight: 600; white-space: nowrap;
+    flex: none; height: 34px; padding: 0 10px; border-radius: 17px; background: rgba(255, 255, 255, 0.1);
+    font-size: 12.5px; font-weight: 600; white-space: nowrap;
   }
   #toolbar button.on { background: var(--accent); }
   #toolbar .grow { flex: 1; }
@@ -260,12 +263,10 @@
 
 <div id="toolbar" hidden>
   <button type="button" data-act="todo">☐ To-do</button>
-  <button type="button" data-act="heading">H Heading</button>
+  <button type="button" data-act="heading">Heading</button>
   <button type="button" data-act="bullet">• List</button>
   <button type="button" data-act="upcoming">→ Upcoming</button>
-  <button type="button" data-act="delete">Delete line</button>
-  <span class="grow"></span>
-  <button type="button" data-act="close">Done</button>
+  <button type="button" data-act="delete">Delete</button>
 </div>
 
 <div id="sheet" class="shade" hidden>
@@ -1122,9 +1123,7 @@ function focusLine(id, where) {
   const keepAt = where === 'keep' && document.activeElement === element ? caretOffset(element) : null;
   if (document.activeElement !== element) element.focus({ preventScroll: true });
   placeCaret(element, keepAt ?? where);
-  const box = element.getBoundingClientRect();
-  const visibleBottom = (window.visualViewport ? window.visualViewport.height : window.innerHeight) - 60;
-  if (box.top < 120 || box.bottom > visibleBottom) element.scrollIntoView({ block: 'center' });
+  revealCaret();
 }
 
 function blurLines() {
@@ -1351,7 +1350,8 @@ function wireText(text, row) {
   const id = () => row.dataset.id;
   text.addEventListener('focus', () => {
     $('#toolbar').hidden = false;
-    placeToolbar();
+    followKeyboard();
+    scheduleReveal();
   });
   text.addEventListener('blur', () => {
     flushLine(id());
@@ -1379,6 +1379,7 @@ function wireText(text, row) {
       return;
     }
     typed(id(), raw);
+    requestAnimationFrame(revealCaret);
   });
   text.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
@@ -1406,13 +1407,68 @@ function wireText(text, row) {
   });
 }
 
+/** Keeps the toolbar sitting on top of the keyboard: at the bottom of the part of the page you can actually see
+ *  (the keyboard and the iPhone's own ⌃ ⌄ ✓ bar cover the rest). */
+let toolbarY = null;
 function placeToolbar() {
   const bar = $('#toolbar');
   if (bar.hidden) return;
   const view = window.visualViewport;
-  const covered = view ? Math.max(0, window.innerHeight - (view.height + view.offsetTop)) : 0;
-  bar.style.bottom = covered + 'px';
-  bar.classList.toggle('raised', covered > 0);
+  const visibleTop = view ? view.offsetTop : 0;
+  const visibleHeight = view ? view.height : window.innerHeight;
+  const fullHeight = Math.max(window.innerHeight, document.documentElement.clientHeight);
+  const keyboardUp = view ? fullHeight - visibleHeight > 150 : false;
+  if (bar.classList.contains('raised') !== keyboardUp) bar.classList.toggle('raised', keyboardUp);
+  const y = Math.round(Math.max(visibleTop, visibleTop + visibleHeight - bar.offsetHeight));
+  if (y !== toolbarY || !bar.style.transform) {
+    bar.style.transform = `translateY(${y}px)`;
+    toolbarY = y;
+  }
+}
+
+/** Follows the keyboard as it slides in or out and as the page scrolls (for a moment after each change). */
+let toolbarFrame = 0;
+let followUntil = 0;
+function followKeyboard(ms = 1200) {
+  followUntil = Math.max(followUntil, performance.now() + ms);
+  if (toolbarFrame) return;
+  const step = () => {
+    toolbarFrame = 0;
+    if ($('#toolbar').hidden) return;
+    placeToolbar();
+    if (performance.now() < followUntil) toolbarFrame = requestAnimationFrame(step);
+  };
+  step();
+}
+
+/** Scrolls just enough that the line you're typing in sits between the header and the toolbar
+ *  (the iPhone scrolls it to just above the keyboard, which is where the toolbar now is). */
+function revealCaret() {
+  const bar = $('#toolbar');
+  const active = document.activeElement;
+  if (bar.hidden || !(active && active.classList && active.classList.contains('text'))) return;
+  placeToolbar();
+  const view = window.visualViewport;
+  const visibleTop = view ? view.offsetTop : 0;
+  const visibleBottom = view ? view.offsetTop + view.height : window.innerHeight;
+  const top = Math.max(visibleTop, $('header').getBoundingClientRect().bottom) + 8;
+  const bottom = visibleBottom - bar.offsetHeight - 8;
+  let box = null;
+  const selection = getSelection();
+  if (selection.rangeCount && active.contains(selection.anchorNode)) {
+    const rect = selection.getRangeAt(0).getBoundingClientRect();
+    if (rect.height > 0) box = rect;
+  }
+  if (!box) box = active.getBoundingClientRect();
+  if (box.bottom > bottom) window.scrollBy(0, Math.ceil(box.bottom - bottom));
+  else if (box.top < top) window.scrollBy(0, Math.floor(box.top - top));
+}
+
+/** After the keyboard settles (and the iPhone has done its own scrolling), check the line is still in view. */
+let revealTimers = [];
+function scheduleReveal() {
+  revealTimers.forEach(clearTimeout);
+  revealTimers = [150, 500].map((ms) => setTimeout(revealCaret, ms));
 }
 
 function focusedLineID() {
@@ -1500,8 +1556,8 @@ function bindUI() {
     });
   }
   if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', placeToolbar);
-    window.visualViewport.addEventListener('scroll', placeToolbar);
+    window.visualViewport.addEventListener('resize', () => { followKeyboard(600); scheduleReveal(); });
+    window.visualViewport.addEventListener('scroll', () => followKeyboard(600));
   }
   $('#edit').addEventListener('submit', (event) => { event.preventDefault(); saveEditor(); });
   $('#editCancel').addEventListener('click', closeEditor);

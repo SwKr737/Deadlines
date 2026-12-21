@@ -35,18 +35,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // This page: the newest version when online, the saved one when not.
+  // This page: the newest version when online, the saved one when not. It asks GitHub every time whether the page
+  // changed (a quick check), so an update you upload shows up the next time you open Deadlines.
   if (url.origin === self.location.origin) {
-    event.respondWith(
-      fetch(request)
-        .then((fresh) => {
-          if (fresh.ok) {
-            const copy = fresh.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
-          return fresh;
-        })
-        .catch(async () => (await caches.match(request, { ignoreSearch: true })) || caches.match('./index.html'))
-    );
+    event.respondWith((async () => {
+      try {
+        let fresh = await fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' });
+        if (fresh.redirected) fresh = await fetch(request);
+        if (fresh.ok) {
+          const copy = fresh.clone();
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return fresh;
+      } catch {
+        return (await caches.match(request, { ignoreSearch: true })) || caches.match('./index.html');
+      }
+    })());
   }
 });
