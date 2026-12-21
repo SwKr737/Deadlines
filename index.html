@@ -1,0 +1,1651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Deadlines">
+<meta name="theme-color" content="#0c0b13">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Deadlines</title>
+<style>
+  :root {
+    --accent: rgb(140, 122, 255);
+    --urgent: rgb(255, 92, 102);
+    --soon: rgb(255, 168, 64);
+    --done: rgb(56, 199, 107);
+    --text: #f4f3f8;
+    --dim: rgba(235, 235, 245, 0.6);
+    --dimmer: rgba(235, 235, 245, 0.32);
+    --hair: rgba(255, 255, 255, 0.08);
+    --card: rgba(255, 255, 255, 0.07);
+    --top: env(safe-area-inset-top, 0px);
+    --bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { background: #0c0b13; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text);
+    font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    background:
+      radial-gradient(110% 55% at 100% 0%, rgba(140, 122, 255, 0.18), transparent 62%),
+      linear-gradient(rgba(23, 20, 36, 0.97), rgba(10, 10, 18, 0.98));
+    background-attachment: fixed;
+    -webkit-text-size-adjust: 100%;
+  }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  input, textarea { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  /* Header: title, sync status, tabs */
+  header {
+    position: sticky; top: 0; z-index: 5; padding: calc(var(--top) + 10px) 16px 10px;
+    background: linear-gradient(rgba(16, 14, 26, 0.96), rgba(16, 14, 26, 0.9));
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--hair);
+  }
+  .bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  h1 { margin: 0; font: 700 24px/1.1 ui-rounded, -apple-system, system-ui, sans-serif; letter-spacing: -0.2px; }
+  .status { font-size: 12px; color: var(--dimmer); display: inline-flex; align-items: center; gap: 5px; padding: 4px 2px; }
+  .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--done); opacity: 0.85; }
+  .status.saving::before { background: var(--accent); }
+  .status.offline::before { background: var(--dimmer); }
+  .status.problem { color: var(--soon); }
+  .status.problem::before { background: var(--soon); }
+  .spacer { flex: 1; }
+  .icon { width: 36px; height: 32px; border-radius: 9px; font-size: 18px; letter-spacing: 1px; color: var(--dim); display: grid; place-items: center; }
+  .icon:active { background: rgba(255, 255, 255, 0.12); }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: rgba(255, 255, 255, 0.08); border-radius: 9px; padding: 2px; }
+  .tabs button { padding: 6px 0; border-radius: 7px; font-size: 13.5px; font-weight: 600; color: var(--dim); }
+  .tabs button.on { background: rgba(255, 255, 255, 0.18); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+  .problem-line { margin: 8px 0 0; font-size: 12.5px; color: var(--soon); }
+
+  main { padding-bottom: calc(var(--bottom) + 90px); }
+  .loading { padding: 40px 16px; text-align: center; color: var(--dim); font-size: 13px; }
+
+  /* Home: a Notion-style page */
+  #lines { padding: 8px 14px 0 10px; }
+  .line { display: flex; align-items: flex-start; gap: 6px; padding: 3px 0; }
+  .lead { display: none; width: 26px; flex: none; justify-content: center; }
+  .kind-todo .lead, .kind-bullet .lead { display: flex; }
+  .box { display: none; width: 26px; height: 26px; margin-top: -1px; position: relative; }
+  .box::before {
+    content: ""; position: absolute; left: 4px; top: 4px; width: 18px; height: 18px; border-radius: 4.5px;
+    border: 1.6px solid rgba(255, 255, 255, 0.75); transition: transform 0.1s;
+  }
+  .box:active::before { transform: scale(0.86); }
+  .kind-todo .box { display: block; }
+  .checked .box::before { background: var(--accent); border-color: var(--accent); }
+  .checked .box::after {
+    content: ""; position: absolute; left: 10.5px; top: 7.5px; width: 5px; height: 9px;
+    border: solid #fff; border-width: 0 2.4px 2.4px 0; transform: rotate(45deg);
+  }
+  .dot { display: none; font-weight: 800; font-size: 17px; line-height: 24px; }
+  .kind-bullet .dot { display: block; }
+  .text {
+    flex: 1; min-width: 0; outline: none; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-size: 16px; line-height: 24px; min-height: 24px; padding: 0 2px; border-radius: 4px; caret-color: var(--accent);
+  }
+  .kind-title .text { font-size: 28px; line-height: 34px; font-weight: 700; padding-top: 2px; }
+  .kind-heading { padding-top: 14px; }
+  .kind-heading .text { font-size: 20px; line-height: 26px; font-weight: 700; }
+  .checked .text:not(:focus) { text-decoration: line-through; text-decoration-color: var(--dim); color: var(--dim); }
+  .text:focus:empty::before { content: attr(data-placeholder); color: var(--dimmer); pointer-events: none; }
+  .below { min-height: 160px; }
+
+  /* Toolbar above the keyboard while you edit a line */
+  #toolbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; gap: 6px; align-items: center;
+    padding: 7px 10px calc(7px + var(--bottom)); background: rgba(28, 26, 40, 0.97);
+    border-top: 1px solid var(--hair); overflow-x: auto;
+  }
+  #toolbar.raised { padding-bottom: 7px; }
+  #toolbar button {
+    flex: none; height: 34px; padding: 0 12px; border-radius: 17px; background: rgba(255, 255, 255, 0.1);
+    font-size: 13px; font-weight: 600; white-space: nowrap;
+  }
+  #toolbar button.on { background: var(--accent); }
+  #toolbar .grow { flex: 1; }
+
+  /* Upcoming and Done */
+  #quick {
+    display: flex; align-items: center; gap: 8px; margin: 12px 16px 0; padding: 10px 12px;
+    background: rgba(255, 255, 255, 0.08); border-radius: 11px;
+  }
+  .plus { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; line-height: 1; flex: none; }
+  #quickText { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 16px; }
+  #quickText::placeholder { color: var(--dimmer); }
+  .preview { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 16px 0; align-items: center; }
+  .preview:empty { display: none; }
+  .tag { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 99px; }
+  .hint { font-size: 11px; color: var(--dimmer); margin-left: auto; }
+  .listbar { display: flex; align-items: center; gap: 8px; margin: 10px 16px 0; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; padding: 10px 16px 2px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips:empty { display: none; }
+  .chip { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.06); font-size: 12.5px; font-weight: 600; }
+  .chip.on { background: rgba(255, 255, 255, 0.18); }
+  .chip i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+  .thead, .row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 104px 66px; gap: 8px; align-items: center; }
+  .thead { margin: 8px 10px 0; padding: 6px 6px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--dim); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+  .thead button { text-align: left; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--dim); }
+  .thead button.on { color: var(--text); }
+  .thead button::after { content: " ⇅"; opacity: 0.45; font-size: 9px; }
+  .thead button.on.asc::after { content: " ▲"; opacity: 1; font-size: 8px; }
+  .thead button.on.desc::after { content: " ▼"; opacity: 1; font-size: 8px; }
+  #rows { margin: 0 10px; }
+  .row { padding: 9px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.05); border-radius: 8px; }
+  .row:active { background: rgba(255, 255, 255, 0.05); }
+  .check { width: 30px; height: 30px; position: relative; }
+  .check::before {
+    content: ""; position: absolute; left: 6px; top: 6px; width: 18px; height: 18px; border-radius: 4.5px;
+    border: 1.6px solid rgba(255, 255, 255, 0.75);
+  }
+  .check.on::before { background: var(--done); border-color: var(--done); }
+  .check.on::after {
+    content: ""; position: absolute; left: 12.5px; top: 9.5px; width: 5px; height: 9px;
+    border: solid #fff; border-width: 0 2.4px 2.4px 0; transform: rotate(45deg);
+  }
+  .row .title { font-size: 14.5px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .row.done .title { color: var(--dim); }
+  .due { display: flex; flex-direction: column; gap: 1px; }
+  .day { font-size: 12.5px; font-weight: 600; }
+  .time { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .time b { font-weight: 500; }
+  .nodate { font-size: 12.5px; font-weight: 600; color: var(--dimmer); }
+  .course { min-width: 0; }
+  .pill { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 99px; }
+  .none { color: var(--dimmer); font-weight: 700; }
+  .empty { padding: 34px 0; text-align: center; color: var(--dim); font-size: 13px; }
+  .linkbtn { color: var(--dim); font-size: 12.5px; font-weight: 600; }
+
+  /* Sheets, menus and messages */
+  .shade { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.45); display: flex; align-items: flex-end; }
+  .sheet {
+    width: 100%; max-height: 92vh; overflow-y: auto; background: #1b1928; border-radius: 16px 16px 0 0;
+    padding: 18px 16px calc(var(--bottom) + 16px); border-top: 1px solid var(--hair);
+  }
+  .sheet h2 { margin: 0 0 12px; font-size: 17px; }
+  .field { display: block; margin-bottom: 12px; }
+  .field > span { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase; color: var(--dimmer); margin-bottom: 5px; }
+  .input {
+    width: 100%; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.06); border-radius: 9px;
+    padding: 9px 10px; font-size: 16px; outline: none; color-scheme: dark;
+  }
+  textarea.input { min-height: 96px; resize: vertical; }
+  .row2 { display: flex; align-items: center; gap: 10px; }
+  .toggle { display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--dim); white-space: nowrap; }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .note { font-size: 11.5px; color: var(--dimmer); margin: -4px 0 12px; }
+  .buttons { display: flex; gap: 8px; margin-top: 6px; }
+  .pillbtn { padding: 9px 16px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); font-size: 14px; font-weight: 600; }
+  .pillbtn.main { background: var(--accent); color: #fff; }
+  .pillbtn.danger { color: var(--urgent); }
+  .menu { width: 100%; background: #1b1928; border-radius: 16px 16px 0 0; padding: 8px 8px calc(var(--bottom) + 8px); border-top: 1px solid var(--hair); }
+  .menu button { display: block; width: 100%; text-align: left; padding: 14px 12px; font-size: 16px; border-radius: 10px; }
+  .menu button:active { background: rgba(255, 255, 255, 0.08); }
+  .menu .quiet { color: var(--dim); }
+  .toast {
+    position: fixed; left: 50%; top: calc(var(--top) + 96px); transform: translateX(-50%); z-index: 40;
+    background: #24212f; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 99px; padding: 8px 14px;
+    font-size: 13px; font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); max-width: 88vw; text-align: center;
+  }
+  .card { margin: 12px 16px; padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--hair); }
+  .card h2 { margin: 0 0 6px; font-size: 16px; }
+  .card p { margin: 0 0 10px; color: var(--dim); font-size: 13.5px; }
+  .card .buttons { flex-wrap: wrap; }
+  #setup { padding: calc(var(--top) + 30px) 4px 30px; }
+  #setup h1 { margin: 0 16px 8px; }
+</style>
+</head>
+<body>
+<div id="app" hidden>
+  <header>
+    <div class="bar">
+      <h1>Deadlines</h1>
+      <button id="status" class="status" type="button">Connecting…</button>
+      <span class="spacer"></span>
+      <button id="more" class="icon" type="button" aria-label="More">•••</button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button type="button" data-tab="home">Home</button>
+      <button type="button" data-tab="upcoming">Upcoming</button>
+      <button type="button" data-tab="done">Done</button>
+    </div>
+    <p id="problem" class="problem-line" hidden></p>
+  </header>
+
+  <main>
+    <div id="install" class="card" hidden>
+      <h2>Put Deadlines on your Home Screen</h2>
+      <p>Tap the Share button below, then “Add to Home Screen”. Then open Deadlines from your Home Screen.
+        If it asks for your setup code there, come back here, tap Copy setup code, and paste it in.</p>
+      <div class="buttons">
+        <button id="copyCode" class="pillbtn main" type="button">Copy setup code</button>
+        <button id="hideInstall" class="pillbtn" type="button">Not now</button>
+      </div>
+    </div>
+
+    <section id="homePage">
+      <div id="lines"></div>
+      <div id="below" class="below"></div>
+    </section>
+
+    <section id="listPage" hidden>
+      <form id="quick" autocomplete="off">
+        <span class="plus">+</span>
+        <input id="quickText" type="text" enterkeyhint="done" autocapitalize="sentences" spellcheck="false"
+               placeholder="Add: “cos 240 pset 2 11:59pm dec 9”">
+      </form>
+      <div id="preview" class="preview"></div>
+      <div id="chips" class="chips"></div>
+      <div class="thead">
+        <span></span><span>Assignment</span>
+        <button type="button" data-sort="due">Due</button>
+        <button type="button" data-sort="course">Class</button>
+      </div>
+      <div id="rows"></div>
+      <div class="listbar" id="doneBar" hidden>
+        <span class="spacer"></span>
+        <button id="clearDone" class="linkbtn" type="button">Clear finished</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toolbar" hidden>
+  <button type="button" data-act="todo">☐ To-do</button>
+  <button type="button" data-act="heading">H Heading</button>
+  <button type="button" data-act="bullet">• List</button>
+  <button type="button" data-act="upcoming">→ Upcoming</button>
+  <button type="button" data-act="delete">Delete line</button>
+  <span class="grow"></span>
+  <button type="button" data-act="close">Done</button>
+</div>
+
+<div id="sheet" class="shade" hidden>
+  <form id="edit" class="sheet" autocomplete="off">
+    <h2>Edit</h2>
+    <label class="field"><span>Title</span><input id="editTitle" class="input" type="text"></label>
+    <label class="field"><span>Course</span><input id="editCourse" class="input" type="text" placeholder="e.g. COS 240" autocapitalize="characters"></label>
+    <div class="field">
+      <span>Due</span>
+      <div class="row2">
+        <input id="editDue" class="input" type="datetime-local">
+        <label class="toggle"><input id="editHasDate" type="checkbox"> Has a date</label>
+      </div>
+    </div>
+    <label class="field"><span>Notes</span><textarea id="editNotes" class="input"></textarea></label>
+    <p id="editCanvas" class="note" hidden>From Canvas. Your changes stay, but the title and due date update if your professor changes them.</p>
+    <div class="buttons">
+      <button id="editDelete" class="pillbtn danger" type="button">Delete</button>
+      <button id="editLink" class="pillbtn" type="button" hidden>Open in Canvas</button>
+      <span class="spacer"></span>
+      <button id="editCancel" class="pillbtn" type="button">Cancel</button>
+      <button class="pillbtn main" type="submit">Save</button>
+    </div>
+  </form>
+</div>
+
+<div id="menuShade" class="shade" hidden>
+  <div class="menu">
+    <button id="menuChecked" type="button">Remove checked to-dos</button>
+    <button id="menuRefresh" type="button">Refresh</button>
+    <button id="menuSetup" type="button">Set up again with a new code</button>
+    <button id="menuForget" type="button">Forget this phone</button>
+    <button id="menuClose" class="quiet" type="button">Close</button>
+  </div>
+</div>
+
+<div id="setup" hidden>
+  <h1>Set up Deadlines</h1>
+  <div class="card">
+    <p>On your Mac, open Deadlines → the gear → Phone → “Set up your iPhone”. Point your Camera at the code there
+      and open the link. Or copy the link (or setup code) and paste it here.</p>
+    <textarea id="setupText" class="input" placeholder="Paste the link or setup code"></textarea>
+    <div class="buttons" style="margin-top:10px">
+      <button id="setupPaste" class="pillbtn" type="button">Paste</button>
+      <span class="spacer"></span>
+      <button id="setupGo" class="pillbtn main" type="button">Connect</button>
+    </div>
+    <p id="setupProblem" class="problem-line" hidden></p>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-app.js';
+import {
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, signInWithEmailAndPassword, signOut,
+} from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-auth.js';
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, writeBatch,
+  serverTimestamp,
+} from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-firestore.js';
+
+// Everything is stored in your own Firebase project, encrypted on this phone (and on your Mac) with a key only
+// those two have. Each assignment and each Home line is its own record; the newest change wins.
+
+// ---------- Small helpers ----------
+
+const NO_DATE = 3978307200;   // Deadlines' "no date" (seconds since 1970)
+const $ = (selector) => document.querySelector(selector);
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const PALETTE = ['rgb(92,158,255)', 'rgb(250,115,158)', 'rgb(77,209,158)', 'rgb(255,179,71)',
+                 'rgb(179,133,255)', 'rgb(64,204,230)', 'rgb(242,140,89)', 'rgb(158,209,82)'];
+const dayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+const dueFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+const escapeHTML = (text) => String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const newID = () => crypto.randomUUID().toUpperCase();
+
+function toBase64(bytes) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+function fromBase64(text) {
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+function fromBase64URL(text) {
+  let standard = text.replace(/-/g, '+').replace(/_/g, '/');
+  while (standard.length % 4) standard += '=';
+  return fromBase64(standard);
+}
+
+/** The same course always gets the same color (as on the Mac). */
+function courseColor(course, alpha = 1) {
+  if (!course) return `rgba(142,142,147,${alpha})`;
+  let sum = 0;
+  for (const ch of course) sum += ch.codePointAt(0) * 31;
+  return PALETTE[Math.abs(sum) % PALETTE.length].replace('rgb(', 'rgba(').replace(')', `,${alpha})`);
+}
+
+function countdown(due, now) {
+  if (due === NO_DATE) return 'No date';
+  const seconds = due - now / 1000;
+  if (seconds < 0) {
+    const late = -seconds;
+    if (late < 3600) return `${Math.floor(late / 60)}m late`;
+    if (late < 86400) return `${Math.floor(late / 3600)}h late`;
+    return `${Math.floor(late / 86400)}d late`;
+  }
+  if (seconds < 3600) return `${Math.max(1, Math.floor(seconds / 60))}m`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+  if (seconds < 7 * 86400) return `${Math.floor(seconds / 86400)}d ${Math.floor((seconds % 86400) / 3600)}h`;
+  return `${Math.floor(seconds / 86400)}d`;
+}
+
+function countdownColor(due, now) {
+  const left = due - now / 1000;
+  if (left < 86400) return 'var(--urgent)';
+  if (left < 3 * 86400) return 'var(--soon)';
+  return 'var(--dim)';
+}
+
+let toastTimer = null;
+function toast(text) {
+  const box = $('#toast');
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { box.hidden = true; }, 2200);
+}
+
+// ---------- Reading dates and classes out of what you type (as the Mac does) ----------
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const NOT_COURSES = new Set([...MONTHS, 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'the', 'and', 'for', 'due']);
+const WEEKDAYS = [['sunday', 'sun'], ['monday', 'mon'], ['tuesday', 'tues', 'tue'], ['wednesday', 'wed'],
+                  ['thursday', 'thurs', 'thur', 'thu'], ['friday', 'fri'], ['saturday', 'sat']];
+const FILLER = new Set(['due', 'due:', 'by', 'at', 'on', 'before', 'deadline', 'deadline:', '-', '–', '—', ':', '|', '•', '·', ',', '(', ')', '@', 'until']);
+
+function courseCodes(text) {
+  const found = [];
+  const pattern = /\b([A-Za-z]{3})\s?-?(\d{3}[A-Za-z]?)\b/g;
+  let match;
+  while ((match = pattern.exec(text))) {
+    if (!NOT_COURSES.has(match[1].toLowerCase())) found.push(match[1].toUpperCase() + ' ' + match[2].toUpperCase());
+  }
+  return found;
+}
+
+function clean(text) {
+  const words = text.split(/[ \t]+/).filter(Boolean);
+  while (words.length && FILLER.has(words[0].toLowerCase())) words.shift();
+  while (words.length && FILLER.has(words[words.length - 1].toLowerCase())) words.pop();
+  return words.join(' ').replace(/^[ \-–—:|•·,;()]+|[ \-–—:|•·,;()]+$/g, '');
+}
+
+function startOfDay(date) { const day = new Date(date); day.setHours(0, 0, 0, 0); return day; }
+
+/** Finds a day and a time in text like "11:59pm dec 9th", "fri 5pm", "tomorrow", "12/9". */
+function findDate(text, now = new Date()) {
+  const lower = text.toLowerCase();
+  const pieces = [];
+  let day = null;
+  let time = null;
+  const take = (regex, handle) => {
+    let match;
+    regex.lastIndex = 0;
+    while ((match = regex.exec(lower))) {
+      const overlaps = pieces.some(([s, e]) => match.index < e && match.index + match[0].length > s);
+      if (!overlaps && handle(match) !== false) pieces.push([match.index, match.index + match[0].length]);
+    }
+  };
+  const monthNames = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  const fixYear = (date, hadYear) => {
+    if (!hadYear && date < startOfDay(now) && (startOfDay(now) - date) > 30 * 86400000) date.setFullYear(date.getFullYear() + 1);
+    return date;
+  };
+  // Times first, so "11:59" isn't read as a date.
+  take(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|am|pm)(?![a-z])/g, (m) => {
+    let hour = Number(m[1]);
+    const minute = Number(m[2] || 0);
+    if (hour > 12 || minute > 59) return false;
+    if (m[3].startsWith('p') && hour < 12) hour += 12;
+    if (m[3].startsWith('a') && hour === 12) hour = 0;
+    if (!time) time = [hour, minute];
+  });
+  take(/\b(\d{1,2}):(\d{2})\b/g, (m) => {
+    let hour = Number(m[1]);
+    const minute = Number(m[2]);
+    if (hour > 23 || minute > 59) return false;
+    if (hour >= 1 && hour <= 7) hour += 12;
+    if (!time) time = [hour, minute];
+  });
+  take(/\bnoon\b/g, () => { if (!time) time = [12, 0]; });
+  take(/\bmidnight\b/g, () => { if (!time) time = [23, 59]; });
+  take(new RegExp(`\\b${monthNames}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?\\b`, 'g'), (m) => {
+    const month = MONTHS.indexOf(m[1].slice(0, 3));
+    const date = new Date(m[3] ? Number(m[3]) : now.getFullYear(), month, Number(m[2]));
+    if (date.getMonth() !== month) return false;
+    if (!day) day = fixYear(date, !!m[3]);
+  });
+  take(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${monthNames}\\b`, 'g'), (m) => {
+    const month = MONTHS.indexOf(m[2].slice(0, 3));
+    const date = new Date(now.getFullYear(), month, Number(m[1]));
+    if (date.getMonth() !== month) return false;
+    if (!day) day = fixYear(date, false);
+  });
+  take(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g, (m) => {
+    const month = Number(m[1]) - 1;
+    let year = m[3] ? Number(m[3]) : now.getFullYear();
+    if (year < 100) year += 2000;
+    const date = new Date(year, month, Number(m[2]));
+    if (month < 0 || month > 11 || date.getMonth() !== month) return false;
+    if (!day) day = fixYear(date, !!m[3]);
+  });
+  take(/\b(today|tonight|tmrw|tomorrow)\b/g, (m) => {
+    const date = startOfDay(now);
+    if (m[1] === 'tomorrow' || m[1] === 'tmrw') date.setDate(date.getDate() + 1);
+    if (!day) day = date;
+  });
+  take(/\bin\s+(\d{1,3})\s+days?\b/g, (m) => {
+    const date = startOfDay(now);
+    date.setDate(date.getDate() + Number(m[1]));
+    if (!day) day = date;
+  });
+  const weekdayNames = WEEKDAYS.flat().sort((a, b) => b.length - a.length).join('|');
+  take(new RegExp(`\\b(next\\s+|this\\s+)?(${weekdayNames})\\b`, 'g'), (m) => {
+    const target = WEEKDAYS.findIndex((names) => names.includes(m[2]));
+    const date = startOfDay(now);
+    let ahead = (target - date.getDay() + 7) % 7;
+    if (m[1] && m[1].startsWith('next') && ahead === 0) ahead = 7;
+    date.setDate(date.getDate() + ahead);
+    if (!day) day = date;
+  });
+  if (!day && !time) return null;
+  const due = day ? new Date(day) : startOfDay(now);
+  const [hour, minute] = time || [23, 59];
+  due.setHours(hour, minute, 0, 0);
+  return { due, pieces };
+}
+
+/** "cos 240 pset 2 11:59pm dec 9" → title "Pset 2", course "COS 240", due Dec 9 at 11:59 PM. */
+function parseQuick(text, known) {
+  let rest = text;
+  let course = '';
+  const codes = courseCodes(rest);
+  if (codes.length) {
+    course = codes[0];
+    rest = rest.replace(/\b[A-Za-z]{3}\s?-?\d{3}[A-Za-z]?\b/, ' ');
+  } else {
+    const match = known.find((name) => rest.toLowerCase().includes(name.toLowerCase()));
+    if (match) {
+      course = match;
+      rest = rest.split(new RegExp(match.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')).join(' ');
+    }
+  }
+  let due = null;
+  const found = findDate(rest);
+  if (found) {
+    due = Math.round(found.due.getTime() / 1000);
+    const pieces = [...found.pieces].sort((a, b) => b[0] - a[0]);
+    for (const [start, end] of pieces) rest = rest.slice(0, start) + ' ' + rest.slice(end);
+  }
+  const title = clean(rest);
+  return { title: title ? title[0].toUpperCase() + title.slice(1) : 'Deadline', course, due };
+}
+
+// ---------- What's on the page ----------
+
+const assignments = new Map();   // id → assignment
+const lines = new Map();         // id → Home line
+const recordOf = new Map();      // Firestore document id → ['a' | 'b', id]
+const docIDs = new Map();        // assignment id → Firestore document id
+const written = new Map();       // Firestore document id → what this phone last wrote (its own echo is skipped)
+const drafts = new Map();        // Home line id → text being typed, not saved yet
+const saveTimers = new Map();
+
+let tab = ['home', 'upcoming', 'done'].includes(localStorage.getItem('deadlines.tab')) ? localStorage.getItem('deadlines.tab') : 'home';
+let sortKey = localStorage.getItem('deadlines.sort') === 'course' ? 'course' : 'due';
+let ascending = localStorage.getItem('deadlines.ascending') !== 'false';
+let courseFilter = null;
+let editing = null;
+let loaded = false;
+let unreadable = 0;
+let config = null;
+let key = null;
+let db = null;
+let auth = null;
+let uid = null;
+let queue = Promise.resolve();
+const sync = { pending: false, fromCache: true, problem: null };
+
+const courses = () => {
+  const seen = new Set();
+  return [...assignments.values()].map((a) => a.course).filter((c) => c && !seen.has(c) && seen.add(c)).sort();
+};
+const sortedLines = () => [...lines.values()].sort((a, b) => (a.order - b.order) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+const lineNow = (id) => {
+  const line = lines.get(id);
+  if (!line) return null;
+  return drafts.has(id) ? { ...line, text: drafts.get(id) } : line;
+};
+
+// ---------- Encryption (the same as the Mac: AES-GCM, the record's name bound in) ----------
+
+async function seal(docID, payload) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = encoder.encode(JSON.stringify(payload));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: encoder.encode(docID) }, key, data));
+  const out = new Uint8Array(12 + sealed.length);
+  out.set(iv, 0);
+  out.set(sealed, 12);
+  return toBase64(out);
+}
+
+async function unseal(docID, value) {
+  const bytes = fromBase64(value);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData: encoder.encode(docID) }, key, bytes.subarray(12));
+  return JSON.parse(decoder.decode(plain));
+}
+
+async function assignmentDocID(id) {
+  if (docIDs.has(id)) return docIDs.get(id);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(id)));
+  const docID = 'a_' + [...digest.subarray(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  docIDs.set(id, docID);
+  return docID;
+}
+
+function assignmentPayload(a) {
+  const payload = {
+    k: 'a', id: a.id, title: a.title, course: a.course || '', due: a.due, undated: !!a.undated, done: !!a.done,
+    source: a.source || 'manual', fromHome: !!a.fromHome,
+  };
+  if (a.link) payload.link = a.link;
+  if (a.notes) payload.notes = a.notes;
+  if (a.homeLine) payload.homeLine = a.homeLine;
+  return payload;
+}
+
+function linePayload(line) {
+  return { k: 'b', id: line.id, kind: line.kind, text: line.text, checked: !!line.checked, order: line.order };
+}
+
+// ---------- Sync ----------
+
+/** Saves changes: shown at once, kept on the phone if it's offline, sent to Firebase when it can. */
+async function commit(changes) {
+  if (!changes.length) return;
+  for (const change of changes) {
+    const map = change.kind === 'a' ? assignments : lines;
+    if (change.deleted) map.delete(change.id);
+    else map.set(change.item.id, change.item);
+  }
+  if (lines.size === 0 && loaded) {
+    const blank = { id: newID(), kind: 'text', text: '', checked: false, order: 1 };
+    lines.set(blank.id, blank);
+    changes.push({ kind: 'b', item: blank });
+  }
+  render();
+  if (!db || !uid) return;
+  try {
+    const time = Date.now();
+    const batch = writeBatch(db);
+    for (const change of changes) {
+      const id = change.deleted ? change.id : change.item.id;
+      const docID = change.kind === 'a' ? await assignmentDocID(id) : 'b_' + id;
+      recordOf.set(docID, [change.kind, id]);
+      const ref = doc(db, 'users', uid, 'items', docID);
+      if (change.deleted) {
+        written.set(docID, '');
+        batch.set(ref, { v: '', t: time, d: true, w: 'phone', u: serverTimestamp() });
+      } else {
+        const value = await seal(docID, change.kind === 'a' ? assignmentPayload(change.item) : linePayload(change.item));
+        written.set(docID, value);
+        batch.set(ref, { v: value, t: time, d: false, w: 'phone', u: serverTimestamp() });
+      }
+    }
+    batch.commit().catch((error) => {
+      if (error && error.code === 'permission-denied') toast('Your Mac changed that more recently, so its version stays.');
+      else showProblem(describeFirestoreError(error));
+    });
+  } catch (error) {
+    showProblem(describeFirestoreError(error));
+  }
+}
+
+async function ingest(changes) {
+  for (const change of changes) {
+    const { id, data } = change;
+    if (change.type === 'removed' || !data || data.d) {
+      const record = recordOf.get(id);
+      if (record) (record[0] === 'a' ? assignments : lines).delete(record[1]);
+      continue;
+    }
+    if (written.get(id) === data.v) continue;
+    let payload;
+    try {
+      payload = await unseal(id, data.v);
+    } catch {
+      unreadable += 1;
+      continue;
+    }
+    if (payload.k === 'a' && id.startsWith('a_')) {
+      recordOf.set(id, ['a', payload.id]);
+      docIDs.set(payload.id, id);
+      assignments.set(payload.id, {
+        id: payload.id, title: payload.title ?? '', course: payload.course ?? '', due: Number(payload.due),
+        undated: !!payload.undated, done: !!payload.done, source: payload.source || 'manual', link: payload.link || null,
+        notes: payload.notes || null, homeLine: payload.homeLine || null, fromHome: !!payload.fromHome,
+      });
+    } else if (payload.k === 'b' && id.startsWith('b_')) {
+      recordOf.set(id, ['b', payload.id]);
+      lines.set(payload.id, {
+        id: payload.id, kind: ['title', 'heading', 'text', 'todo', 'bullet'].includes(payload.kind) ? payload.kind : 'text',
+        text: payload.text ?? '', checked: !!payload.checked, order: Number(payload.order) || 0,
+      });
+    }
+  }
+}
+
+function listen() {
+  const items = collection(db, 'users', uid, 'items');
+  onSnapshot(items, { includeMetadataChanges: true }, (snapshot) => {
+    const changes = snapshot.docChanges().map((change) => ({ type: change.type, id: change.doc.id, data: change.doc.data() }));
+    const fromCache = snapshot.metadata.fromCache;
+    const pending = snapshot.metadata.hasPendingWrites;
+    queue = queue.then(() => ingest(changes)).then(() => {
+      if (!loaded) {
+        loaded = true;
+        if (!lines.size && !fromCache) commit([{ kind: 'b', item: { id: newID(), kind: 'text', text: '', checked: false, order: 1 } }]);
+      }
+      sync.fromCache = fromCache;
+      sync.pending = pending;
+      if (!fromCache) sync.problem = null;
+      if (unreadable) {
+        showProblem(`${unreadable} item${unreadable === 1 ? '' : 's'} couldn't be read. Set up this phone again with the code from your Mac.`);
+        unreadable = 0;
+      }
+      render();
+    }).catch((error) => console.error(error));
+  }, (error) => showProblem(describeFirestoreError(error)));
+}
+
+function showProblem(text) {
+  sync.problem = text;
+  renderStatus();
+}
+
+function describeFirestoreError(error) {
+  const code = (error && error.code) || '';
+  if (code === 'permission-denied') return 'Firestore said no. Check the rules in the Firebase console (copy them from Deadlines’ settings on your Mac).';
+  if (code === 'unavailable') return 'Offline. Changes are saved on this phone and sync when you’re back online.';
+  if (code === 'failed-precondition') return 'Deadlines is open somewhere else on this phone. Close the other one.';
+  return 'Sync problem: ' + ((error && error.message) || code || 'unknown');
+}
+
+function describeAuthError(error) {
+  const code = (error && error.code) || '';
+  if (['auth/invalid-credential', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-login-credentials', 'auth/user-disabled'].includes(code)) {
+    return 'This phone’s setup is out of date. On your Mac: Deadlines → the gear → Phone → Set up your iPhone, then open the new link.';
+  }
+  if (code === 'auth/operation-not-allowed') return 'Email/Password sign-in is off in Firebase (Authentication → Sign-in method).';
+  if (code.startsWith('auth/api-key') || code === 'auth/invalid-api-key') return 'The setup code has a wrong apiKey. Set up again from your Mac.';
+  if (code === 'auth/too-many-requests') return 'Firebase asked to wait a moment. Try again shortly.';
+  return 'Couldn’t sign in to Firebase: ' + ((error && error.message) || code);
+}
+
+// ---------- The same rules as the Mac app ----------
+
+/** Checks off (or un-checks) assignments. Ones tied to a Home to-do check or un-check it there too. */
+function setDone(ids, done) {
+  if (!ids.some((id) => assignments.get(id) && assignments.get(id).done !== done)) return;
+  const changes = [];
+  const tied = new Map();
+  for (const id of ids) {
+    const item = assignments.get(id);
+    if (!item) continue;
+    if (item.homeLine) tied.set(item.homeLine, done);
+    if (!done && item.fromHome) {
+      changes.push({ kind: 'a', id, deleted: true });   // it only came from a Home to-do: back to being just that
+      continue;
+    }
+    changes.push({ kind: 'a', item: { ...item, done, homeLine: done ? item.homeLine : null } });
+  }
+  for (const [lineID, checked] of tied) {
+    const line = lineNow(lineID);
+    if (line && line.checked !== checked) changes.push({ kind: 'b', item: { ...line, checked } });
+  }
+  commit(changes);
+}
+
+/** A Home to-do was checked: it shows in Done too (an Upcoming item with the same name moves there instead). */
+function homeTodoChecked(line, course) {
+  const title = line.text.trim();
+  if (!title) return [];
+  const all = [...assignments.values()];
+  const tied = all.find((a) => a.homeLine === line.id);
+  if (tied) return [{ kind: 'a', item: { ...tied, done: true } }];
+  const same = all.find((a) => !a.done && !a.homeLine && a.title.trim().toLowerCase() === title.toLowerCase());
+  if (same) return [{ kind: 'a', item: { ...same, done: true, homeLine: line.id } }];
+  return [{ kind: 'a', item: {
+    id: newID(), title, course, due: NO_DATE, undated: true, done: true, source: 'manual', link: null, notes: null,
+    homeLine: line.id, fromHome: true,
+  } }];
+}
+
+function homeTodoUnchecked(lineID) {
+  const tied = [...assignments.values()].find((a) => a.homeLine === lineID);
+  if (!tied) return [];
+  if (tied.fromHome) return [{ kind: 'a', id: tied.id, deleted: true }];
+  return [{ kind: 'a', item: { ...tied, done: false, homeLine: null } }];
+}
+
+function toggleLine(id) {
+  flushLine(id);
+  const line = lineNow(id);
+  if (!line) return;
+  const next = { ...line, checked: !line.checked };
+  const changes = [{ kind: 'b', item: next }];
+  if (next.kind === 'todo') {
+    changes.push(...(next.checked ? homeTodoChecked(next, sectionCourse(id) || '') : homeTodoUnchecked(id)));
+  }
+  // The crossed-out look shows when you're not typing in the line, so step out of it.
+  if (next.checked && focusedLineID() === id) blurLines();
+  commit(changes);
+}
+
+/** The class named by the nearest label above a line: "COS:", "## MAT 305", "Math:". */
+function sectionCourse(lineID) {
+  const ordered = sortedLines();
+  const index = ordered.findIndex((line) => line.id === lineID);
+  for (let j = index - 1; j >= 0; j--) {
+    const line = ordered[j];
+    const text = (lineNow(line.id) || line).text.trim();
+    if (!(line.kind === 'heading' || line.kind === 'title' || (line.kind === 'text' && text.endsWith(':')))) continue;
+    const code = courseCodes(text)[0];
+    if (code) return code;
+    const word = text.replace(/^[:\s]+|[:\s]+$/g, '').toUpperCase();
+    const known = courses().find((c) => c.toUpperCase().startsWith(word + ' ') || c.toUpperCase() === word);
+    if (known) return known;
+    if (word.length >= 2 && word.length <= 4 && /^\p{L}+$/u.test(word)) return word;
+    return null;
+  }
+  return null;
+}
+
+function deleteAssignments(ids) {
+  const changes = [];
+  for (const id of ids) {
+    const item = assignments.get(id);
+    if (!item) continue;
+    changes.push({ kind: 'a', id, deleted: true });
+    // Deleting from Done deletes it everywhere: a checked Home to-do goes from the Home page too.
+    if (item.homeLine && lines.has(item.homeLine)) changes.push({ kind: 'b', id: item.homeLine, deleted: true });
+  }
+  commit(changes);
+}
+
+function clearDone() {
+  commit([...assignments.values()].filter((a) => a.done).map((a) => ({ kind: 'a', id: a.id, deleted: true })));
+}
+
+function tomorrowEvening() {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  date.setHours(23, 59, 0, 0);
+  return Math.round(date.getTime() / 1000);
+}
+
+/** One assignment per line typed or pasted into the Add box. */
+function addQuick(text) {
+  const known = courses();
+  const fallback = tomorrowEvening();
+  const all = [...assignments.values()];
+  const changes = [];
+  for (const line of text.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)) {
+    const parsed = parseQuick(line, known);
+    const item = {
+      id: newID(), title: parsed.title, course: parsed.course, due: parsed.due ?? fallback, undated: false, done: false,
+      source: 'manual', link: null, notes: null, homeLine: null, fromHome: false,
+    };
+    if (all.some((a) => a.title === item.title && a.course === item.course && a.due === item.due)) continue;
+    changes.push({ kind: 'a', item });
+  }
+  commit(changes);
+  return changes.length;
+}
+
+// ---------- Home lines ----------
+
+const MARKERS = [
+  ['- [ ] ', 'todo', false], ['- [] ', 'todo', false], ['[ ] ', 'todo', false], ['[] ', 'todo', false],
+  ['☐ ', 'todo', false], ['□ ', 'todo', false],
+  ['- [x] ', 'todo', true], ['- [X] ', 'todo', true], ['[x] ', 'todo', true], ['[X] ', 'todo', true],
+  ['☑ ', 'todo', true], ['✅ ', 'todo', true],
+  ['### ', 'heading', false], ['## ', 'heading', false], ['# ', 'title', false],
+  ['- ', 'bullet', false], ['* ', 'bullet', false], ['• ', 'bullet', false],
+];
+
+function applyMarker(line) {
+  for (const [marker, kind, checked] of MARKERS) {
+    if (line.text.startsWith(marker)) return { ...line, text: line.text.slice(marker.length), kind, checked };
+  }
+  return line;
+}
+
+const continuation = (kind) => (kind === 'todo' || kind === 'bullet' ? kind : 'text');
+const placeholders = { title: 'Title', heading: 'Heading', todo: 'To-do', bullet: 'List', text: 'Type “[] ” for a to-do, “# ” for a heading' };
+
+/** A number between two lines' numbers (renumbers every line when they've been squeezed too close). */
+function orderAfter(id) {
+  const ordered = sortedLines();
+  const index = ordered.findIndex((line) => line.id === id);
+  const before = ordered[index];
+  const after = ordered[index + 1];
+  if (!before) return { order: (ordered.length ? ordered[ordered.length - 1].order : 0) + 1, renumbered: [] };
+  if (!after) return { order: before.order + 1, renumbered: [] };
+  if (after.order - before.order > 1e-9) return { order: (before.order + after.order) / 2, renumbered: [] };
+  const renumbered = ordered.map((line, position) => ({ ...lineNow(line.id), order: (position + 1) * 2 }));
+  return { order: (index + 1) * 2 + 1, renumbered };
+}
+
+function insertLinesAfter(id, newLines) {
+  const changes = [];
+  let anchor = id;
+  for (const line of newLines) {
+    const { order, renumbered } = orderAfter(anchor);
+    for (const moved of renumbered) { lines.set(moved.id, moved); changes.push({ kind: 'b', item: moved }); }
+    const placed = { ...line, order };
+    lines.set(placed.id, placed);
+    changes.push({ kind: 'b', item: placed });
+    anchor = placed.id;
+  }
+  return changes;
+}
+
+function typed(id, text) {
+  drafts.set(id, text);
+  clearTimeout(saveTimers.get(id));
+  saveTimers.set(id, setTimeout(() => flushLine(id), 700));
+}
+
+function flushLine(id) {
+  clearTimeout(saveTimers.get(id));
+  saveTimers.delete(id);
+  if (!drafts.has(id)) return;
+  const text = drafts.get(id);
+  drafts.delete(id);
+  const line = lines.get(id);
+  if (line && line.text !== text) commit([{ kind: 'b', item: { ...line, text } }]);
+}
+
+function setKind(id, kind) {
+  flushLine(id);
+  const line = lineNow(id);
+  if (!line) return;
+  const next = line.kind === kind ? { ...line, kind: 'text', checked: false } : { ...line, kind, checked: kind === 'todo' ? line.checked : false };
+  commit([{ kind: 'b', item: next }]);
+  focusLine(id, 'keep');
+}
+
+function cycleHeading(id) {
+  const line = lineNow(id);
+  if (!line) return;
+  const next = line.kind === 'heading' ? 'title' : line.kind === 'title' ? 'text' : 'heading';
+  flushLine(id);
+  commit([{ kind: 'b', item: { ...lineNow(id), kind: next, checked: false } }]);
+  focusLine(id, 'keep');
+}
+
+function deleteLine(id) {
+  const ordered = sortedLines();
+  const index = ordered.findIndex((line) => line.id === id);
+  drafts.delete(id);
+  clearTimeout(saveTimers.get(id));
+  commit([{ kind: 'b', id, deleted: true }]);
+  const previous = ordered[index - 1] || ordered[index + 1];
+  if (previous && lines.has(previous.id)) focusLine(previous.id, 'end');
+  else blurLines();
+}
+
+/** The line becomes an assignment in Upcoming (its class from the line or the label above it). */
+function moveLineToUpcoming(id) {
+  flushLine(id);
+  const line = lineNow(id);
+  if (!line || !line.text.trim()) return;
+  const parsed = parseQuick(line.text, courses());
+  const item = {
+    id: newID(), title: line.text.trim(), course: parsed.course || sectionCourse(id) || '', due: parsed.due ?? NO_DATE,
+    undated: parsed.due == null, done: !!line.checked, source: 'manual', link: null, notes: null, homeLine: null, fromHome: false,
+  };
+  blurLines();
+  commit([{ kind: 'a', item }, { kind: 'b', id, deleted: true }]);
+  toast('Moved to Upcoming');
+}
+
+function removeCheckedTodos() {
+  const checked = [...lines.values()].filter((line) => line.kind === 'todo' && line.checked);
+  if (!checked.length) { toast('No checked to-dos'); return; }
+  commit(checked.map((line) => ({ kind: 'b', id: line.id, deleted: true })));
+  toast(`Removed ${checked.length}`);
+}
+
+/** Return: split the line at the cursor (an empty to-do or list line turns into plain text instead). */
+function splitLine(id, element) {
+  const line = lineNow(id);
+  if (!line) return;
+  const text = element.textContent.replace(/\u00a0/g, ' ');
+  if ((line.kind === 'todo' || line.kind === 'bullet') && text.length === 0) {
+    drafts.delete(id);
+    commit([{ kind: 'b', item: { ...line, text: '', kind: 'text', checked: false } }]);
+    focusLine(id, 'keep');
+    return;
+  }
+  const at = caretOffset(element);
+  const head = text.slice(0, at);
+  const tail = text.slice(at);
+  drafts.delete(id);
+  clearTimeout(saveTimers.get(id));
+  element.textContent = head;
+  const fresh = { id: newID(), kind: continuation(line.kind), text: tail, checked: false };
+  const changes = [{ kind: 'b', item: { ...line, text: head } }];
+  lines.set(id, { ...line, text: head });
+  changes.push(...insertLinesAfter(id, [fresh]));
+  commit(changes);
+  focusLine(fresh.id, 'start');
+}
+
+/** Backspace at the start of a line: a to-do, heading or list line becomes plain text; plain text joins the line above. */
+function backspaceAtStart(id, element) {
+  const line = lineNow(id);
+  if (!line) return false;
+  if (line.kind !== 'text') {
+    commit([{ kind: 'b', item: { ...line, text: element.textContent.replace(/\u00a0/g, ' '), kind: 'text', checked: false } }]);
+    drafts.delete(id);
+    focusLine(id, 'keep');
+    return true;
+  }
+  const ordered = sortedLines();
+  const index = ordered.findIndex((l) => l.id === id);
+  if (index <= 0) return false;
+  const previous = lineNow(ordered[index - 1].id);
+  const joinAt = previous.text.length;
+  const text = element.textContent.replace(/\u00a0/g, ' ');
+  drafts.delete(id);
+  drafts.delete(previous.id);
+  clearTimeout(saveTimers.get(id));
+  commit([{ kind: 'b', item: { ...previous, text: previous.text + text } }, { kind: 'b', id, deleted: true }]);
+  focusLine(previous.id, joinAt);
+  return true;
+}
+
+/** Pasted text: more than one line becomes several lines (Notion's checkboxes and headings come along). */
+function pasteInto(id, element, pasted) {
+  const text = element.textContent.replace(/\u00a0/g, ' ');
+  const selection = getSelection();
+  let start = caretOffset(element);
+  let end = start;
+  if (selection.rangeCount && !selection.getRangeAt(0).collapsed && element.contains(selection.getRangeAt(0).endContainer)) {
+    const range = selection.getRangeAt(0);
+    const before = range.cloneRange();
+    before.selectNodeContents(element);
+    before.setEnd(range.endContainer, range.endOffset);
+    end = before.toString().length;
+  }
+  const combined = text.slice(0, start) + pasted + text.slice(end);
+  const parts = combined.split(/\r?\n/);
+  const line = lineNow(id);
+  if (!line) return;
+  if (parts.length === 1) {
+    const next = applyMarker({ ...line, text: combined });
+    element.textContent = next.text;
+    drafts.delete(id);
+    commit([{ kind: 'b', item: next }]);
+    focusLine(id, start + pasted.length - (combined.length - next.text.length));
+    return;
+  }
+  const first = applyMarker({ ...line, text: parts[0] });
+  let rest = parts.slice(1).map((part) => applyMarker({ id: newID(), kind: 'text', text: part.trim(), checked: false }));
+  if (parts.length > 2) rest = rest.filter((l) => !(l.text === '' && l.kind === 'text'));
+  drafts.delete(id);
+  element.textContent = first.text;
+  lines.set(id, first);
+  const changes = [{ kind: 'b', item: first }, ...insertLinesAfter(id, rest)];
+  commit(changes);
+  if (rest.length) focusLine(rest[rest.length - 1].id, 'end');
+}
+
+// ---------- The cursor inside a line ----------
+
+function caretOffset(element) {
+  const selection = getSelection();
+  if (!selection.rangeCount) return element.textContent.length;
+  const range = selection.getRangeAt(0);
+  if (!element.contains(range.startContainer)) return element.textContent.length;
+  const before = range.cloneRange();
+  before.selectNodeContents(element);
+  before.setEnd(range.startContainer, range.startOffset);
+  return before.toString().length;
+}
+
+function placeCaret(element, offset) {
+  const length = element.textContent.length;
+  const at = offset === 'start' ? 0 : offset === 'end' || offset === 'keep' ? length : Math.max(0, Math.min(offset, length));
+  const range = document.createRange();
+  const node = element.firstChild;
+  if (node && node.nodeType === Node.TEXT_NODE) range.setStart(node, Math.min(at, node.length));
+  else range.setStart(element, 0);
+  range.collapse(true);
+  const selection = getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+
+function focusLine(id, where) {
+  renderHome();
+  const element = document.querySelector(`.line[data-id="${CSS.escape(id)}"] .text`);
+  if (!element) return;
+  const keepAt = where === 'keep' && document.activeElement === element ? caretOffset(element) : null;
+  if (document.activeElement !== element) element.focus({ preventScroll: true });
+  placeCaret(element, keepAt ?? where);
+  const box = element.getBoundingClientRect();
+  const visibleBottom = (window.visualViewport ? window.visualViewport.height : window.innerHeight) - 60;
+  if (box.top < 120 || box.bottom > visibleBottom) element.scrollIntoView({ block: 'center' });
+}
+
+function blurLines() {
+  const active = document.activeElement;
+  if (active && active.classList && active.classList.contains('text')) active.blur();
+}
+
+// ---------- Drawing ----------
+
+function render() {
+  renderTabs();
+  renderStatus();
+  if (!loaded) {
+    $('#lines').innerHTML = '<div class="loading">Loading…</div>';
+    $('#rows').innerHTML = '';
+    return;
+  }
+  const loading = $('#lines .loading');
+  if (loading) loading.remove();
+  if (tab === 'home') renderHome();
+  else renderList();
+}
+
+function renderTabs() {
+  for (const button of document.querySelectorAll('.tabs button')) button.classList.toggle('on', button.dataset.tab === tab);
+  $('#homePage').hidden = tab !== 'home';
+  $('#listPage').hidden = tab === 'home';
+  $('#quick').hidden = tab !== 'upcoming';
+  $('#preview').hidden = tab !== 'upcoming';
+  $('#doneBar').hidden = !(tab === 'done' && [...assignments.values()].some((a) => a.done));
+  $('#menuChecked').hidden = tab !== 'home';
+}
+
+function renderStatus() {
+  const status = $('#status');
+  const problemLine = $('#problem');
+  status.className = 'status';
+  if (sync.problem) {
+    status.classList.add('problem');
+    status.textContent = "Can't sync";
+    problemLine.textContent = sync.problem;
+    problemLine.hidden = false;
+    return;
+  }
+  problemLine.hidden = true;
+  if (!navigator.onLine) {
+    status.classList.add('offline');
+    status.textContent = 'Offline';
+  } else if (sync.pending) {
+    status.classList.add('saving');
+    status.textContent = 'Saving…';
+  } else if (!loaded || sync.fromCache) {
+    status.classList.add('offline');
+    status.textContent = loaded ? 'Connecting…' : 'Loading…';
+  } else {
+    status.textContent = 'Synced';
+  }
+}
+
+function makeLine(id) {
+  const element = document.createElement('div');
+  element.className = 'line';
+  element.dataset.id = id;
+  const lead = document.createElement('div');
+  lead.className = 'lead';
+  const box = document.createElement('button');
+  box.type = 'button';
+  box.className = 'box';
+  box.setAttribute('aria-label', 'Check off');
+  box.addEventListener('pointerdown', (event) => event.preventDefault());
+  box.addEventListener('click', () => toggleLine(element.dataset.id));
+  const dot = document.createElement('span');
+  dot.className = 'dot';
+  dot.textContent = '•';
+  lead.append(box, dot);
+  const text = document.createElement('div');
+  text.className = 'text';
+  text.contentEditable = 'true';
+  text.setAttribute('enterkeyhint', 'enter');
+  wireText(text, element);
+  element.append(lead, text);
+  return element;
+}
+
+function renderHome() {
+  if (!loaded) return;
+  const host = $('#lines');
+  const existing = new Map([...host.querySelectorAll(':scope > .line')].map((el) => [el.dataset.id, el]));
+  let previous = null;
+  for (const line of sortedLines()) {
+    let element = existing.get(line.id);
+    existing.delete(line.id);
+    if (!element) element = makeLine(line.id);
+    element.className = `line kind-${line.kind}${line.kind === 'todo' && line.checked ? ' checked' : ''}`;
+    const text = element.querySelector('.text');
+    text.dataset.placeholder = placeholders[line.kind] || '';
+    const shown = drafts.has(line.id) ? drafts.get(line.id) : line.text;
+    if (document.activeElement !== text && text.textContent !== shown) text.textContent = shown;
+    const wanted = previous ? previous.nextSibling : host.firstChild;
+    if (wanted !== element) host.insertBefore(element, wanted);
+    previous = element;
+  }
+  for (const element of existing.values()) element.remove();
+}
+
+function renderList() {
+  const now = Date.now();
+  const done = tab === 'done';
+  const known = courses();
+  if (courseFilter && !known.includes(courseFilter)) courseFilter = null;
+  const chips = $('#chips');
+  chips.innerHTML = known.length > 1
+    ? [`<button type="button" class="chip${courseFilter ? '' : ' on'}" data-course=""><i style="background:#fff"></i>All</button>`,
+       ...known.map((course) => `<button type="button" class="chip${courseFilter === course ? ' on' : ''}" data-course="${escapeHTML(course)}"><i style="background:${courseColor(course)}"></i>${escapeHTML(course)}</button>`)].join('')
+    : '';
+  for (const button of document.querySelectorAll('.thead button')) {
+    const on = button.dataset.sort === sortKey;
+    button.classList.toggle('on', on);
+    button.classList.toggle('asc', on && ascending);
+    button.classList.toggle('desc', on && !ascending);
+  }
+  let items = [...assignments.values()].filter((a) => a.done === done);
+  if (courseFilter) items = items.filter((a) => a.course === courseFilter);
+  items = sorted(items);
+  $('#rows').innerHTML = items.length
+    ? items.map((item) => rowHTML(item, done, now)).join('')
+    : `<div class="empty">${done ? 'Nothing checked off yet.' : "You're all caught up."}</div>`;
+  renderTabs();
+}
+
+/** By due date; or by class, where the class with the soonest deadline comes first. */
+function sorted(items) {
+  const byDue = [...items].sort((a, b) => (a.due - b.due) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
+  let result = byDue;
+  if (sortKey === 'course') {
+    const order = [];
+    const groups = new Map();
+    for (const item of byDue) {
+      if (!groups.has(item.course)) { order.push(item.course); groups.set(item.course, []); }
+      groups.get(item.course).push(item);
+    }
+    result = [...order.filter((c) => c), ...order.filter((c) => !c)].flatMap((course) => groups.get(course));
+  }
+  return ascending ? result : result.reverse();
+}
+
+function rowHTML(item, done, now) {
+  const left = item.due - now / 1000;
+  const dayColor = done ? 'var(--dim)' : left < 3 * 86400 ? countdownColor(item.due, now) : 'var(--text)';
+  const date = new Date(item.due * 1000);
+  const due = item.undated
+    ? '<span class="nodate">No date</span>'
+    : `<span class="day" style="color:${dayColor}">${escapeHTML(dayFormat.format(date))}</span>` +
+      `<span class="time">${escapeHTML(timeFormat.format(date))}${done ? '' : ` <b style="color:${countdownColor(item.due, now)}">· ${escapeHTML(countdown(item.due, now))}</b>`}</span>`;
+  const course = item.course
+    ? `<span class="pill" style="background:${courseColor(item.course, 0.3)}">${escapeHTML(item.course)}</span>`
+    : '<span class="none">—</span>';
+  return `<div class="row${done ? ' done' : ''}" data-id="${escapeHTML(item.id)}">` +
+    `<button type="button" class="check${done ? ' on' : ''}" aria-label="${done ? 'Move back to Upcoming' : 'Done'}"></button>` +
+    `<div class="title">${escapeHTML(item.title)}</div><div class="due">${due}</div><div class="course">${course}</div></div>`;
+}
+
+function renderPreview() {
+  const text = $('#quickText').value;
+  const box = $('#preview');
+  if (!text.trim()) { box.innerHTML = ''; return; }
+  const parsed = parseQuick(text, courses());
+  const parts = [`<span class="tag" style="background:rgba(255,255,255,.12)">${escapeHTML(parsed.title)}</span>`];
+  if (parsed.course) parts.push(`<span class="tag" style="background:${courseColor(parsed.course, 0.5)}">${escapeHTML(parsed.course)}</span>`);
+  parts.push(parsed.due
+    ? `<span class="tag" style="background:rgba(140,122,255,.45)">${escapeHTML(dueFormat.format(new Date(parsed.due * 1000)))}</span>`
+    : '<span class="tag" style="background:rgba(255,168,64,.4)">Tomorrow, 11:59 PM (no date found)</span>');
+  parts.push('<span class="hint">Return to add</span>');
+  box.innerHTML = parts.join('');
+}
+
+// ---------- Editing one assignment ----------
+
+function toLocalInput(seconds) {
+  const date = new Date(seconds * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function openEditor(id) {
+  const item = assignments.get(id);
+  if (!item) return;
+  editing = id;
+  $('#editTitle').value = item.title;
+  $('#editCourse').value = item.course;
+  const hasDate = !item.undated && item.due !== NO_DATE;
+  $('#editHasDate').checked = hasDate;
+  $('#editDue').value = hasDate ? toLocalInput(item.due) : '';
+  $('#editDue').disabled = !hasDate;
+  $('#editNotes').value = item.notes || '';
+  $('#editLink').hidden = !item.link;
+  $('#editCanvas').hidden = item.source !== 'canvas';
+  $('#sheet').hidden = false;
+}
+
+function closeEditor() {
+  editing = null;
+  $('#sheet').hidden = true;
+}
+
+function saveEditor() {
+  const item = assignments.get(editing);
+  if (!item) { closeEditor(); return; }
+  const hasDate = $('#editHasDate').checked && $('#editDue').value;
+  const due = hasDate ? Math.round(new Date($('#editDue').value).getTime() / 1000) : NO_DATE;
+  const next = {
+    ...item, title: $('#editTitle').value.trim() || item.title, course: $('#editCourse').value.trim(),
+    due: Number.isFinite(due) ? due : item.due, undated: !hasDate, notes: $('#editNotes').value.trim() ? $('#editNotes').value : null,
+  };
+  closeEditor();
+  if (JSON.stringify(assignmentPayload(next)) !== JSON.stringify(assignmentPayload(item))) commit([{ kind: 'a', item: next }]);
+}
+
+// ---------- Wiring up ----------
+
+let lastEnter = 0;
+
+function wireText(text, row) {
+  const id = () => row.dataset.id;
+  text.addEventListener('focus', () => {
+    $('#toolbar').hidden = false;
+    placeToolbar();
+  });
+  text.addEventListener('blur', () => {
+    flushLine(id());
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (!(active && active.classList && active.classList.contains('text'))) $('#toolbar').hidden = true;
+    }, 80);
+  });
+  text.addEventListener('input', () => {
+    // Keep each line plain text (no pasted formatting or stray line breaks).
+    if (text.childNodes.length > 1 || (text.firstChild && text.firstChild.nodeType !== Node.TEXT_NODE)) {
+      const at = caretOffset(text);
+      text.textContent = text.textContent;
+      placeCaret(text, at);
+    }
+    const raw = text.textContent.replace(/\u00a0/g, ' ');
+    const line = lineNow(id());
+    if (!line) return;
+    const marked = applyMarker({ ...line, text: raw });
+    if (marked.kind !== line.kind || marked.text !== raw) {
+      drafts.delete(id());
+      text.textContent = marked.text;
+      commit([{ kind: 'b', item: marked }]);
+      focusLine(id(), 'end');
+      return;
+    }
+    typed(id(), raw);
+  });
+  text.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      lastEnter = Date.now();
+      if (event.metaKey || event.ctrlKey) { if (lineNow(id())?.kind === 'todo') toggleLine(id()); return; }
+      splitLine(id(), text);
+    } else if (event.key === 'Backspace') {
+      const selection = getSelection();
+      const collapsed = !selection.rangeCount || selection.getRangeAt(0).collapsed;
+      if (collapsed && caretOffset(text) === 0 && backspaceAtStart(id(), text)) event.preventDefault();
+    }
+  });
+  text.addEventListener('beforeinput', (event) => {
+    if (event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak') {
+      event.preventDefault();
+      if (Date.now() - lastEnter > 150) splitLine(id(), text);
+    }
+  });
+  text.addEventListener('paste', (event) => {
+    event.preventDefault();
+    const pasted = (event.clipboardData && event.clipboardData.getData('text/plain')) || '';
+    if (pasted) pasteInto(id(), text, pasted.replace(/\u00a0/g, ' '));
+  });
+}
+
+function placeToolbar() {
+  const bar = $('#toolbar');
+  if (bar.hidden) return;
+  const view = window.visualViewport;
+  const covered = view ? Math.max(0, window.innerHeight - (view.height + view.offsetTop)) : 0;
+  bar.style.bottom = covered + 'px';
+  bar.classList.toggle('raised', covered > 0);
+}
+
+function focusedLineID() {
+  const active = document.activeElement;
+  if (!(active && active.classList && active.classList.contains('text'))) return null;
+  return active.closest('.line')?.dataset.id || null;
+}
+
+let bound = false;
+function bindUI() {
+  if (bound) return;
+  bound = true;
+  for (const button of document.querySelectorAll('.tabs button')) {
+    button.addEventListener('click', () => {
+      blurLines();
+      tab = button.dataset.tab;
+      localStorage.setItem('deadlines.tab', tab);
+      render();
+      window.scrollTo(0, 0);
+    });
+  }
+  for (const button of document.querySelectorAll('.thead button')) {
+    button.addEventListener('click', () => {
+      if (sortKey === button.dataset.sort) ascending = !ascending;
+      else { sortKey = button.dataset.sort; ascending = true; }
+      localStorage.setItem('deadlines.sort', sortKey);
+      localStorage.setItem('deadlines.ascending', String(ascending));
+      renderList();
+    });
+  }
+  $('#chips').addEventListener('click', (event) => {
+    const chip = event.target.closest('.chip');
+    if (!chip) return;
+    const course = chip.dataset.course || null;
+    courseFilter = courseFilter === course ? null : course;
+    renderList();
+  });
+  $('#rows').addEventListener('click', (event) => {
+    const row = event.target.closest('.row');
+    if (!row) return;
+    const item = assignments.get(row.dataset.id);
+    if (!item) return;
+    const check = event.target.closest('.check');
+    if (!check) { openEditor(item.id); return; }
+    if (item.done) { setDone([item.id], false); return; }
+    // Show the green check for a moment, then it moves to Done.
+    check.classList.add('on');
+    setTimeout(() => setDone([item.id], true), 220);
+  });
+  $('#quick').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = $('#quickText').value;
+    if (!text.trim()) return;
+    const added = addQuick(text);
+    $('#quickText').value = '';
+    renderPreview();
+    toast(added ? `Added ${added}` : 'Already there');
+  });
+  $('#quickText').addEventListener('input', renderPreview);
+  $('#clearDone').addEventListener('click', clearDone);
+  $('#below').addEventListener('click', () => {
+    if (!loaded) return;
+    const ordered = sortedLines();
+    const last = ordered[ordered.length - 1];
+    if (last && !(lineNow(last.id).text) ) { focusLine(last.id, 'end'); return; }
+    const fresh = { id: newID(), kind: 'text', text: '', checked: false, order: last ? last.order + 1 : 1 };
+    commit([{ kind: 'b', item: fresh }]);
+    focusLine(fresh.id, 'end');
+  });
+  for (const button of document.querySelectorAll('#toolbar button')) {
+    // Keep the keyboard up: tapping a tool mustn't take the cursor out of the line.
+    button.addEventListener('touchstart', (event) => event.preventDefault(), { passive: false });
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      const id = focusedLineID();
+      const act = button.dataset.act;
+      if (act === 'close') { blurLines(); return; }
+      if (!id) return;
+      if (act === 'todo') setKind(id, 'todo');
+      else if (act === 'bullet') setKind(id, 'bullet');
+      else if (act === 'heading') cycleHeading(id);
+      else if (act === 'upcoming') moveLineToUpcoming(id);
+      else if (act === 'delete') deleteLine(id);
+    });
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', placeToolbar);
+    window.visualViewport.addEventListener('scroll', placeToolbar);
+  }
+  $('#edit').addEventListener('submit', (event) => { event.preventDefault(); saveEditor(); });
+  $('#editCancel').addEventListener('click', closeEditor);
+  $('#sheet').addEventListener('click', (event) => { if (event.target === $('#sheet')) closeEditor(); });
+  $('#editDelete').addEventListener('click', () => {
+    const id = editing;
+    closeEditor();
+    if (id) deleteAssignments([id]);
+  });
+  $('#editLink').addEventListener('click', () => {
+    const item = assignments.get(editing);
+    if (item && item.link) window.open(item.link, '_blank');
+  });
+  $('#editHasDate').addEventListener('change', () => {
+    const on = $('#editHasDate').checked;
+    $('#editDue').disabled = !on;
+    if (on && !$('#editDue').value) $('#editDue').value = toLocalInput(tomorrowEvening());
+  });
+  $('#more').addEventListener('click', () => { blurLines(); renderTabs(); $('#menuShade').hidden = false; });
+  $('#menuShade').addEventListener('click', (event) => { if (event.target === $('#menuShade')) $('#menuShade').hidden = true; });
+  $('#menuClose').addEventListener('click', () => { $('#menuShade').hidden = true; });
+  $('#menuChecked').addEventListener('click', () => { $('#menuShade').hidden = true; removeCheckedTodos(); });
+  $('#menuRefresh').addEventListener('click', () => location.reload());
+  $('#menuSetup').addEventListener('click', () => { $('#menuShade').hidden = true; showSetup(); });
+  $('#menuForget').addEventListener('click', async () => {
+    if (!confirm('Forget this phone? Your deadlines stay on your Mac and in Firebase; set it up again any time.')) return;
+    try { if (auth) await signOut(auth); } catch {}
+    localStorage.removeItem(CONFIG_KEY);
+    location.replace(location.pathname);
+  });
+  $('#status').addEventListener('click', () => {
+    if (sync.problem) toast(sync.problem);
+    else toast(navigator.onLine ? 'Changes sync with your Mac within a few seconds.' : 'Offline. Changes are saved here and sync later.');
+  });
+  window.addEventListener('online', renderStatus);
+  window.addEventListener('offline', renderStatus);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  setInterval(() => { if (tab !== 'home' && !document.hidden) renderList(); }, 30000);
+}
+
+// ---------- Setting up this phone ----------
+
+const CONFIG_KEY = 'deadlines.config';
+const USED_KEY = 'deadlines.usedCodes';
+const standalone = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
+const onIPhone = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+/** The setup code from the Mac: from the link (after "#s=") or pasted on its own. */
+function readSetup(text) {
+  if (!text) return null;
+  const value = String(text).trim();
+  const match = value.match(/[#&?]s=([A-Za-z0-9_-]+)/) || value.match(/^([A-Za-z0-9_-]{40,})$/);
+  if (!match) return null;
+  try {
+    const info = JSON.parse(decoder.decode(fromBase64URL(match[1])));
+    if (info && info.p && info.k && info.e && info.w && info.x) return { code: match[1], info };
+  } catch {}
+  return null;
+}
+
+function usedCodes() {
+  try { return JSON.parse(localStorage.getItem(USED_KEY) || '[]'); } catch { return []; }
+}
+
+function keepSetup(setup) {
+  localStorage.setItem(CONFIG_KEY, JSON.stringify(setup.info));
+  const used = usedCodes().filter((code) => code !== setup.code);
+  used.push(setup.code);
+  localStorage.setItem(USED_KEY, JSON.stringify(used.slice(-10)));
+}
+
+function savedSetup() {
+  try { return JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null'); } catch { return null; }
+}
+
+function encodeSetup(info) {
+  return btoa(String.fromCharCode(...encoder.encode(JSON.stringify(info)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function showSetup(problem) {
+  $('#app').hidden = true;
+  $('#setup').hidden = false;
+  $('#setupProblem').hidden = !problem;
+  $('#setupProblem').textContent = problem || '';
+}
+
+function bindSetup() {
+  $('#setupPaste').addEventListener('click', async () => {
+    try { $('#setupText').value = await navigator.clipboard.readText(); } catch { $('#setupText').focus(); }
+  });
+  $('#setupGo').addEventListener('click', () => {
+    const setup = readSetup($('#setupText').value);
+    if (!setup) {
+      $('#setupProblem').textContent = "That isn't a Deadlines setup link or code. Copy it again from your Mac.";
+      $('#setupProblem').hidden = false;
+      return;
+    }
+    keepSetup(setup);
+    location.replace(location.pathname);
+  });
+  $('#copyCode').addEventListener('click', async () => {
+    const info = savedSetup();
+    if (!info) return;
+    try { await navigator.clipboard.writeText(encodeSetup(info)); toast('Copied. Paste it in Deadlines on your Home Screen.'); }
+    catch { toast("Couldn't copy. Open the link from your Mac again."); }
+  });
+  $('#hideInstall').addEventListener('click', () => {
+    localStorage.setItem('deadlines.hideInstall', '1');
+    $('#install').hidden = true;
+  });
+}
+
+async function start() {
+  $('#setup').hidden = true;
+  $('#app').hidden = false;
+  bindUI();
+  render();
+  try {
+    key = await crypto.subtle.importKey('raw', fromBase64(config.x), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  } catch {
+    showSetup('This setup code is damaged. Set it up again from your Mac.');
+    return;
+  }
+  const app = initializeApp({ apiKey: config.k, projectId: config.p, authDomain: `${config.p}.firebaseapp.com` });
+  auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+  try {
+    db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  } catch {
+    db = initializeFirestore(app, {});   // no offline storage here (private browsing): still syncs while online
+  }
+  await signIn();
+}
+
+async function signIn() {
+  if (typeof auth.authStateReady === 'function') await auth.authStateReady();
+  let user = auth.currentUser;
+  if (user && (user.email || '').toLowerCase() !== String(config.e).toLowerCase()) {
+    await signOut(auth);
+    user = null;
+  }
+  if (!user) {
+    try {
+      user = (await signInWithEmailAndPassword(auth, config.e, config.w)).user;
+    } catch (error) {
+      if (error && error.code === 'auth/network-request-failed') {
+        sync.problem = null;
+        renderStatus();
+        window.addEventListener('online', () => signIn(), { once: true });
+        return;
+      }
+      showProblem(describeAuthError(error));
+      return;
+    }
+  }
+  uid = user.uid;
+  listen();
+}
+
+async function boot() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  bindSetup();
+  const fromLink = readSetup(location.hash);
+  if (fromLink && !usedCodes().includes(fromLink.code)) keepSetup(fromLink);
+  // In the Home Screen app the address can't change anyway; in Safari the link stays so "Add to Home Screen" keeps it.
+  if (standalone && location.hash) history.replaceState(null, '', location.pathname + location.search);
+  config = savedSetup();
+  if (!config) { showSetup(); return; }
+  if (!standalone && onIPhone && !localStorage.getItem('deadlines.hideInstall')) $('#install').hidden = false;
+  await start();
+}
+
+boot();
+</script>
+</body>
+</html>

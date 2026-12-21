@@ -1,0 +1,52 @@
+// Keeps Deadlines opening when the phone has no signal: the page and the Firebase code are saved on the phone.
+// Your deadlines themselves are kept by Firebase's offline storage, and changes sync once you're back online.
+
+const CACHE = 'deadlines-v1';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+
+  // Firebase's code: each version's files never change, so keep them.
+  if (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) {
+    event.respondWith(
+      caches.open(CACHE).then(async (cache) => {
+        const saved = await cache.match(request);
+        if (saved) return saved;
+        const fresh = await fetch(request);
+        if (fresh.ok) cache.put(request, fresh.clone());
+        return fresh;
+      })
+    );
+    return;
+  }
+
+  // This page: the newest version when online, the saved one when not.
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      fetch(request)
+        .then((fresh) => {
+          if (fresh.ok) {
+            const copy = fresh.clone();
+            caches.open(CACHE).then((cache) => cache.put(request, copy));
+          }
+          return fresh;
+        })
+        .catch(async () => (await caches.match(request, { ignoreSearch: true })) || caches.match('./index.html'))
+    );
+  }
+});
