@@ -693,9 +693,14 @@ async function ingest(changes) {
   }
 }
 
+let stopListening = null;
+let listenRetries = 0;
+
 function listen() {
+  if (stopListening) { stopListening(); stopListening = null; }
   const items = collection(db, 'users', uid, 'items');
-  onSnapshot(items, { includeMetadataChanges: true }, (snapshot) => {
+  stopListening = onSnapshot(items, { includeMetadataChanges: true }, (snapshot) => {
+    listenRetries = 0;
     const changes = snapshot.docChanges().map((change) => ({ type: change.type, id: change.doc.id, data: change.doc.data() }));
     const fromCache = snapshot.metadata.fromCache;
     const pending = snapshot.metadata.hasPendingWrites;
@@ -713,7 +718,30 @@ function listen() {
       }
       render();
     }).catch((error) => console.error(error));
-  }, (error) => showProblem(describeFirestoreError(error)));
+  }, (error) => {
+    stopListening = null;
+    listenFailed(error);
+  });
+}
+
+/** Firestore said no: get a fresh sign-in (and then sign in again from scratch) before giving up. */
+async function listenFailed(error) {
+  if (error && error.code === 'permission-denied' && listenRetries < 2) {
+    listenRetries += 1;
+    try {
+      if (listenRetries === 1 && auth.currentUser) {
+        await auth.currentUser.getIdToken(true);
+      } else {
+        await signOut(auth);
+        uid = (await signInWithEmailAndPassword(auth, config.e, config.w)).user.uid;
+      }
+    } catch {}
+    setTimeout(listen, 800);
+    return;
+  }
+  const user = auth.currentUser;
+  const who = user ? ` (Signed in as ${user.email}, account ${String(user.uid).slice(0, 6)}…)` : ' (Not signed in.)';
+  showProblem(describeFirestoreError(error) + who + (error && error.message ? ' ' + error.message : ''));
 }
 
 function showProblem(text) {
