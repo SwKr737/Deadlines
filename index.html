@@ -98,18 +98,20 @@
   .text:focus:empty::before { content: attr(data-placeholder); color: var(--dimmer); pointer-events: none; }
   .below { min-height: 160px; }
 
-  /* Toolbar above the keyboard while you edit a line (placed from the visible part of the screen, see placeToolbar) */
+  /* Toolbar while you edit a line: floats just above the keyboard and above the iPhone's own ⌃ ⌄ ✓ bar
+     (placed from the part of the screen you can actually see, see placeToolbar) */
   #toolbar {
-    position: fixed; left: 0; right: 0; top: 0; z-index: 20; display: flex; gap: 5px; align-items: center;
-    padding: 7px 8px calc(7px + var(--bottom)); background: #1c1a28;
-    border-top: 1px solid var(--hair); overflow-x: auto;
+    position: fixed; left: 10px; right: 10px; top: 0; z-index: 20; display: flex; gap: 4px; align-items: center;
+    padding: 6px; border-radius: 24px; overflow-x: auto; scrollbar-width: none;
+    background: rgba(40, 38, 56, 0.9); -webkit-backdrop-filter: blur(20px) saturate(150%); backdrop-filter: blur(20px) saturate(150%);
+    border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
   }
-  #toolbar.raised { padding-bottom: 7px; }
+  #toolbar::-webkit-scrollbar { display: none; }
   /* Centred when there's room; scrolls from the first button when there isn't. */
   #toolbar button:first-child { margin-left: auto; }
   #toolbar button:last-child { margin-right: auto; }
   #toolbar button {
-    flex: none; height: 34px; padding: 0 10px; border-radius: 17px; background: rgba(255, 255, 255, 0.1);
+    flex: none; height: 34px; padding: 0 9px; border-radius: 17px; background: rgba(255, 255, 255, 0.1);
     font-size: 12.5px; font-weight: 600; white-space: nowrap;
   }
   #toolbar button.on { background: var(--accent); }
@@ -1407,8 +1409,27 @@ function wireText(text, row) {
   });
 }
 
-/** Keeps the toolbar sitting on top of the keyboard: at the bottom of the part of the page you can actually see
- *  (the keyboard and the iPhone's own ⌃ ⌄ ✓ bar cover the rest). */
+/** Keeps the toolbar floating just above the keyboard: near the bottom of the part of the page you can actually see. */
+const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/** Since iOS 26 the keyboard's ⌃ ⌄ ✓ bar is a floating glass bar that covers the bottom ~40 points of what the page
+ *  is told is visible, so with the keyboard up the toolbar sits this far above the bottom (measured on an iPhone). */
+const KEYBOARD_BAR_CLEARANCE = 48;
+
+/** The screen's safe areas (status bar at the top, home bar at the bottom), in CSS pixels. */
+let insets = null;
+function safeInsets() {
+  if (insets) return insets;
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+    'padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
+  document.body.appendChild(probe);
+  const style = getComputedStyle(probe);
+  insets = { top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0 };
+  probe.remove();
+  return insets;
+}
+window.addEventListener('orientationchange', () => { insets = null; });
+
 let toolbarY = null;
 function placeToolbar() {
   const bar = $('#toolbar');
@@ -1418,8 +1439,8 @@ function placeToolbar() {
   const visibleHeight = view ? view.height : window.innerHeight;
   const fullHeight = Math.max(window.innerHeight, document.documentElement.clientHeight);
   const keyboardUp = view ? fullHeight - visibleHeight > 150 : false;
-  if (bar.classList.contains('raised') !== keyboardUp) bar.classList.toggle('raised', keyboardUp);
-  const y = Math.round(Math.max(visibleTop, visibleTop + visibleHeight - bar.offsetHeight));
+  const below = keyboardUp ? (IPHONE ? KEYBOARD_BAR_CLEARANCE : 8) : safeInsets().bottom + 8;
+  const y = Math.round(Math.max(visibleTop + safeInsets().top, visibleTop + visibleHeight - bar.offsetHeight - below));
   if (y !== toolbarY || !bar.style.transform) {
     bar.style.transform = `translateY(${y}px)`;
     toolbarY = y;
@@ -1442,17 +1463,16 @@ function followKeyboard(ms = 1200) {
 }
 
 /** Scrolls just enough that the line you're typing in sits between the header and the toolbar
- *  (the iPhone scrolls it to just above the keyboard, which is where the toolbar now is). */
+ *  (the iPhone scrolls it to just above the keyboard, which is about where the toolbar now is). */
 function revealCaret() {
   const bar = $('#toolbar');
   const active = document.activeElement;
   if (bar.hidden || !(active && active.classList && active.classList.contains('text'))) return;
   placeToolbar();
   const view = window.visualViewport;
-  const visibleTop = view ? view.offsetTop : 0;
-  const visibleBottom = view ? view.offsetTop + view.height : window.innerHeight;
+  const visibleTop = (view ? view.offsetTop : 0) + safeInsets().top;
   const top = Math.max(visibleTop, $('header').getBoundingClientRect().bottom) + 8;
-  const bottom = visibleBottom - bar.offsetHeight - 8;
+  const bottom = bar.getBoundingClientRect().top - 8;
   let box = null;
   const selection = getSelection();
   if (selection.rangeCount && active.contains(selection.anchorNode)) {
