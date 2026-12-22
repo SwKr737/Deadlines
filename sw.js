@@ -2,10 +2,11 @@
 // Your deadlines themselves are kept by Firebase's offline storage, and changes sync once you're back online.
 
 const CACHE = 'deadlines-v1';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+const FILES = ['./', './index.html', './commands.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+  // One missing file mustn't stop the rest from being saved.
+  event.waitUntil(caches.open(CACHE).then((cache) => Promise.all(FILES.map((file) => cache.add(file).catch(() => {})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

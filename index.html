@@ -200,6 +200,42 @@
     background: #24212f; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 99px; padding: 8px 14px;
     font-size: 13px; font-weight: 600; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); max-width: 88vw; text-align: center;
   }
+  /* Voice commands: a panel at the top (so the keyboard never covers it) */
+  .icon.mic svg { display: block; }
+  .shade.top { align-items: flex-start; }
+  .voice {
+    width: 100%; max-height: 86vh; overflow-y: auto; background: #1b1928; border-radius: 0 0 18px 18px;
+    padding: calc(var(--top) + 14px) 16px 14px; border-bottom: 1px solid var(--hair); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  .voice-top { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
+  .voice-mic { flex: none; width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, 0.1); display: grid; place-items: center; }
+  .voice-mic.on { background: var(--urgent); animation: voicepulse 1.4s ease-out infinite; }
+  @keyframes voicepulse {
+    0% { box-shadow: 0 0 0 0 rgba(255, 92, 102, 0.55); }
+    70% { box-shadow: 0 0 0 16px rgba(255, 92, 102, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 92, 102, 0); }
+  }
+  .voice-heard { min-width: 0; flex: 1; }
+  .voice-state { font-size: 11px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--dimmer); }
+  .voice-text { font-size: 17px; line-height: 1.3; margin-top: 3px; min-height: 22px; overflow-wrap: anywhere; }
+  .voice-text.quiet { color: var(--dim); font-size: 15px; }
+  .voice-form { margin: 2px 0 10px; }
+  .voice-results { list-style: none; margin: 2px 0 10px; padding: 0; display: grid; gap: 8px; }
+  .voice-results li { display: flex; gap: 9px; align-items: flex-start; font-size: 14.5px; line-height: 1.35; }
+  .voice-results li::before {
+    content: "✓"; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--done); color: #fff;
+    font-size: 11.5px; font-weight: 800; display: grid; place-items: center; margin-top: 1px;
+  }
+  .voice-results li.miss::before { content: "?"; background: var(--soon); }
+  .voice-results li.info::before { content: "i"; background: var(--accent); font-style: italic; }
+  .voice-results li.sub { padding-left: 29px; color: var(--dim); font-size: 13.5px; margin-top: -4px; }
+  .voice-results li.sub::before { display: none; }
+  .voice-choices { display: grid; gap: 6px; margin: 2px 0 10px; }
+  .voice-choices .label { font-size: 13.5px; color: var(--dim); margin-bottom: 2px; }
+  .voice-choices button { text-align: left; padding: 11px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); font-size: 15px; }
+  .voice-choices button:active { background: rgba(255, 255, 255, 0.16); }
+  .voice-choices button.quiet { background: none; color: var(--dim); font-size: 14px; padding: 8px 12px; }
+  .voice-help { margin: 10px 0 0; font-size: 12px; color: var(--dimmer); line-height: 1.4; }
   .card { margin: 12px 16px; padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--hair); }
   .card h2 { margin: 0 0 6px; font-size: 16px; }
   .card p { margin: 0 0 10px; color: var(--dim); font-size: 13.5px; }
@@ -215,6 +251,7 @@
       <h1>Deadlines</h1>
       <button id="status" class="status" type="button">Connecting…</button>
       <span class="spacer"></span>
+      <button id="mic" class="icon mic" type="button" aria-label="Voice command"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"/><path d="M12 17v4"/><path d="M8.5 21h7"/></svg></button>
       <button id="more" class="icon" type="button" aria-label="More">•••</button>
     </div>
     <div class="tabs" role="tablist">
@@ -305,6 +342,32 @@
   </div>
 </div>
 
+<div id="voiceShade" class="shade top" hidden>
+  <div id="voice" class="voice" role="dialog" aria-label="Voice command">
+    <div class="voice-top">
+      <button id="voiceMic" class="voice-mic" type="button" aria-label="Talk"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"/><path d="M12 17v4"/><path d="M8.5 21h7"/></svg></button>
+      <div class="voice-heard">
+        <div id="voiceState" class="voice-state">Listening…</div>
+        <div id="voiceText" class="voice-text"></div>
+      </div>
+    </div>
+    <form id="voiceForm" class="voice-form" autocomplete="off" hidden>
+      <input id="voiceInput" class="input" type="text" enterkeyhint="go" autocapitalize="off" autocorrect="on" spellcheck="false"
+             placeholder="“add pset 3 for COS 324 due Friday”">
+    </form>
+    <div id="voiceChoices" class="voice-choices" hidden></div>
+    <ul id="voiceResults" class="voice-results" hidden></ul>
+    <div class="buttons">
+      <button id="voiceType" class="pillbtn" type="button">Type</button>
+      <span class="spacer"></span>
+      <button id="voiceUndo" class="pillbtn" type="button" hidden>Undo</button>
+      <button id="voiceDone" class="pillbtn main" type="button">Done</button>
+    </div>
+    <p id="voiceHelp" class="voice-help">Try “add pset 12 for MAT 202 due Thursday”, “move study for COS to done”, “delete it from Done”,
+      “push the essay to Monday”, “rename Udemy to Udemy course” or “what’s due this week?”</p>
+  </div>
+</div>
+
 <div id="setup" hidden>
   <h1>Set up Deadlines</h1>
   <div class="card">
@@ -322,6 +385,7 @@
 
 <div id="toast" class="toast" hidden></div>
 
+<script src="commands.js"></script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-app.js';
 import {
@@ -624,6 +688,16 @@ function linePayload(line) {
 /** Saves changes: shown at once, kept on the phone if it's offline, sent to Firebase when it can. */
 async function commit(changes) {
   if (!changes.length) return;
+  if (captureLog) {
+    // A voice command is running: remember how each record was before, for its Undo button.
+    for (const change of changes) {
+      const id = change.deleted ? change.id : change.item.id;
+      const key = change.kind + ':' + id;
+      if (captureLog.has(key)) continue;
+      const before = change.kind === 'a' ? assignments.get(id) : lineNow(id);
+      captureLog.set(key, { kind: change.kind, id, before: before ? { ...before } : null });
+    }
+  }
   for (const change of changes) {
     const map = change.kind === 'a' ? assignments : lines;
     if (change.deleted) map.delete(change.id);
@@ -1006,6 +1080,377 @@ function removeCheckedTodos() {
   commit(checked.map((line) => ({ kind: 'b', id: line.id, deleted: true })));
   toast(`Removed ${checked.length}`);
 }
+// ---------- Voice commands (the mic button) ----------
+// What you say is read by commands.js, the same file the Mac app runs, so both understand you the same way.
+
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+let captureLog = null;   // while a voice command runs: how each changed record was before (for Undo)
+const voice = {
+  recognizer: null, listening: false, typing: false, transcript: '', alternatives: [], heard: '', error: null,
+  queue: [], pending: null, results: [], undo: null, last: [], timer: null, cancelled: false,
+};
+
+/** Your lists, the way commands.js reads them. */
+function voiceContext(only) {
+  return {
+    now: Date.now(), tab, courses: courses(),
+    lines: sortedLines().map((line) => { const now = lineNow(line.id); return { id: now.id, kind: now.kind, text: now.text, checked: !!now.checked }; }),
+    assignments: [...assignments.values()].map((a) => ({
+      id: a.id, title: a.title, course: a.course || '', due: a.due, undated: !!a.undated, done: !!a.done,
+      homeLine: a.homeLine || null, fromHome: !!a.fromHome, source: a.source || 'manual',
+    })),
+    last: voice.last, only: only || null,
+  };
+}
+
+function lastLineID() {
+  const ordered = sortedLines();
+  for (let i = ordered.length - 1; i >= 0; i--) if ((lineNow(ordered[i].id).text || '').trim()) return ordered[i].id;
+  return ordered.length ? ordered[ordered.length - 1].id : null;
+}
+
+/** Does one action with the same rules as tapping and typing. Returns what it touched (for "it" next time). */
+function voiceAction(action) {
+  const touched = [];
+  const refs = action.refs || (action.ref ? [action.ref] : []);
+  const ofType = (type) => refs.filter((r) => r.type === type).map((r) => r.id);
+  switch (action.op) {
+    case 'add': {
+      const item = {
+        id: newID(), title: action.title, course: action.course || '',
+        due: action.undated ? NO_DATE : (action.due ?? tomorrowEvening()), undated: !!action.undated, done: action.list === 'done',
+        source: 'manual', link: null, notes: null, homeLine: null, fromHome: false,
+      };
+      const same = [...assignments.values()].find((a) => a.title === item.title && a.course === item.course && a.due === item.due);
+      if (same) return { touched: [{ type: 'a', id: same.id }], say: `“${item.title}” is already there.`, kind: 'miss' };
+      commit([{ kind: 'a', item }]);
+      touched.push({ type: 'a', id: item.id });
+      break;
+    }
+    case 'addLine': {
+      const line = { id: newID(), kind: action.kind || 'todo', text: action.text, checked: false };
+      const after = action.after && lines.has(action.after) ? action.after : lastLineID();
+      commit(insertLinesAfter(after, [line]));
+      touched.push({ type: 'b', id: line.id });
+      break;
+    }
+    case 'check': {
+      for (const id of ofType('b')) {
+        flushLine(id);
+        const line = lineNow(id);
+        if (!line || (line.kind === 'todo' && line.checked)) continue;
+        const next = { ...line, kind: 'todo', checked: true };
+        commit([{ kind: 'b', item: next }, ...homeTodoChecked(next, sectionCourse(id) || '')]);
+        touched.push({ type: 'b', id });
+      }
+      const ids = ofType('a').filter((id) => assignments.has(id));
+      if (ids.length) { setDone(ids, true); ids.forEach((id) => touched.push({ type: 'a', id })); }
+      break;
+    }
+    case 'uncheck': {
+      for (const id of ofType('b')) {
+        flushLine(id);
+        const line = lineNow(id);
+        if (!line || !line.checked) continue;
+        commit([{ kind: 'b', item: { ...line, checked: false } }, ...homeTodoUnchecked(id)]);
+        touched.push({ type: 'b', id });
+      }
+      const ids = ofType('a').filter((id) => assignments.has(id));
+      for (const id of ids) {
+        const item = assignments.get(id);
+        touched.push(item.fromHome && item.homeLine ? { type: 'b', id: item.homeLine } : { type: 'a', id });
+      }
+      if (ids.length) setDone(ids, false);
+      break;
+    }
+    case 'delete': {
+      const ids = ofType('a').filter((id) => assignments.has(id));
+      if (ids.length) deleteAssignments(ids);
+      const gone = ofType('b').filter((id) => lines.has(id));
+      for (const id of gone) { drafts.delete(id); clearTimeout(saveTimers.get(id)); }
+      if (gone.length) commit(gone.map((id) => ({ kind: 'b', id, deleted: true })));
+      break;
+    }
+    case 'toUpcoming': {
+      for (const id of ofType('b')) {
+        flushLine(id);
+        const line = lineNow(id);
+        if (!line || !line.text.trim()) continue;
+        const parsed = parseQuick(line.text, courses());
+        const due = action.due ?? parsed.due ?? null;
+        const twin = [...assignments.values()].find((a) => a.homeLine === id);
+        const base = twin || {
+          id: newID(), title: line.text.trim(), course: '', source: 'manual', link: null, notes: null,
+        };
+        const item = {
+          ...base, course: base.course || parsed.course || sectionCourse(id) || '', due: due ?? NO_DATE, undated: due == null,
+          done: false, homeLine: null, fromHome: false,
+        };
+        commit([{ kind: 'a', item }, { kind: 'b', id, deleted: true }]);
+        touched.push({ type: 'a', id: item.id });
+      }
+      break;
+    }
+    case 'toHome': {
+      let after = action.after && lines.has(action.after) ? action.after : lastLineID();
+      ofType('a').forEach((id, n) => {
+        const item = assignments.get(id);
+        if (!item) return;
+        const line = { id: newID(), kind: 'todo', text: (action.texts && action.texts[n]) || item.title, checked: false };
+        const changes = insertLinesAfter(after, [line]);
+        changes.push({ kind: 'a', id, deleted: true });
+        commit(changes);
+        after = line.id;
+        touched.push({ type: 'b', id: line.id });
+      });
+      break;
+    }
+    case 'due':
+      for (const id of ofType('a')) {
+        const item = assignments.get(id);
+        if (!item) continue;
+        commit([{ kind: 'a', item: { ...item, due: action.due == null ? NO_DATE : action.due, undated: action.due == null } }]);
+        touched.push({ type: 'a', id });
+      }
+      break;
+    case 'rename':
+      for (const ref of refs) {
+        if (ref.type === 'a' && assignments.has(ref.id)) commit([{ kind: 'a', item: { ...assignments.get(ref.id), title: action.title } }]);
+        if (ref.type === 'b' && lines.has(ref.id)) { flushLine(ref.id); commit([{ kind: 'b', item: { ...lineNow(ref.id), text: action.title } }]); }
+        touched.push(ref);
+      }
+      break;
+    case 'course':
+      for (const id of ofType('a')) {
+        if (!assignments.has(id)) continue;
+        commit([{ kind: 'a', item: { ...assignments.get(id), course: action.course } }]);
+        touched.push({ type: 'a', id });
+      }
+      break;
+    case 'clearDone':
+      clearDone();
+      break;
+    case 'clearChecked':
+      commit([...lines.values()].filter((line) => line.kind === 'todo' && line.checked).map((line) => ({ kind: 'b', id: line.id, deleted: true })));
+      break;
+    case 'show':
+      tab = action.tab;
+      localStorage.setItem('deadlines.tab', tab);
+      render();
+      return { touched, say: `Showing ${{ home: 'Home', upcoming: 'Upcoming', done: 'Done' }[tab]}.`, kind: 'info' };
+    default:
+      break;
+  }
+  return { touched };
+}
+
+/** Runs everything you said, one command after another (each one sees what the last one did). */
+function voiceRun(text) {
+  voice.heard = text.trim();
+  voice.results = [];
+  voice.pending = null;
+  voice.queue = window.DeadlinesVoice ? window.DeadlinesVoice.clauses(voice.heard) : [];
+  if (!window.DeadlinesVoice) voice.results.push({ kind: 'miss', text: 'The voice commands file didn’t load (commands.js). Upload it next to index.html.' });
+  else if (!voice.queue.length) voice.results.push({ kind: 'miss', text: 'Didn’t catch anything. Tap the mic and try again.' });
+  captureLog = new Map();
+  voiceContinue();
+}
+
+function voiceContinue() {
+  while (voice.queue.length && !voice.pending) voiceClause(voice.queue.shift(), null);
+  if (!voice.pending) voiceFinish();
+  renderVoice();
+}
+
+function voiceClause(clause, only) {
+  const plan = window.DeadlinesVoice.understand(clause, voiceContext(only));
+  let touched = [];
+  for (const action of plan.actions) {
+    if (action.op === 'pick') { voice.pending = { clause, action }; break; }
+    if (action.op === 'undo') { voiceUndo(true); continue; }
+    const result = voiceAction(action);
+    touched = touched.concat(result.touched || []);
+    const kind = result.kind || (action.op === 'none' ? 'miss' : action.op === 'answer' ? 'info' : 'ok');
+    voice.results.push({ kind, text: result.say || action.say || '', lines: action.lines || [] });
+  }
+  if (touched.length) voice.last = touched;
+}
+
+function voicePick(index) {
+  const pending = voice.pending;
+  voice.pending = null;
+  if (!pending) return;
+  if (index >= 0) voiceClause(pending.clause, pending.action.choices[index].ref);
+  else voice.results.push({ kind: 'miss', text: 'Okay, left it alone.' });
+  voiceContinue();
+}
+
+function voiceFinish() {
+  if (captureLog && captureLog.size) voice.undo = captureLog;
+  captureLog = null;
+}
+
+/** Puts back everything the last voice command changed. */
+function voiceUndo(spoken) {
+  const log = voice.undo;
+  if (!log) {
+    if (spoken) voice.results.push({ kind: 'miss', text: 'Nothing to undo from voice yet.' });
+    return;
+  }
+  const keep = captureLog;
+  captureLog = null;
+  const changes = [];
+  for (const entry of log.values()) {
+    if (entry.before) changes.push({ kind: entry.kind, item: entry.before });
+    else if ((entry.kind === 'a' ? assignments : lines).has(entry.id)) changes.push({ kind: entry.kind, id: entry.id, deleted: true });
+  }
+  for (const change of changes) if (change.kind === 'b') { drafts.delete(change.item ? change.item.id : change.id); }
+  commit(changes);
+  captureLog = keep;
+  voice.undo = null;
+  voice.last = [];
+  if (spoken) voice.results.push({ kind: 'ok', text: 'Undid the last voice command.' });
+  else { voice.results = [{ kind: 'ok', text: 'Undone. Everything is back how it was.' }]; voice.pending = null; renderVoice(); }
+}
+
+function renderVoice() {
+  const listening = voice.listening;
+  $('#voiceMic').classList.toggle('on', listening);
+  $('#voiceMic').setAttribute('aria-label', listening ? 'Stop listening' : 'Talk');
+  $('#voiceState').textContent = listening ? 'Listening…' : voice.pending ? 'Which one?' : voice.typing && !voice.results.length ? 'Type a command'
+    : voice.results.length ? 'Done' : Recognition ? 'Tap the mic and talk' : 'Type a command';
+  const text = $('#voiceText');
+  const quiet = listening ? !voice.transcript : !voice.heard;
+  text.classList.toggle('quiet', quiet);
+  text.textContent = listening ? (voice.transcript || 'Go ahead… like “add pset 3 for COS 324 due Friday”.')
+    : voice.heard ? `“${voice.heard}”` : voice.typing ? 'Or tap 🎤 on the keyboard and speak.' : '';
+  $('#voiceForm').hidden = !voice.typing;
+  const choices = $('#voiceChoices');
+  if (voice.pending) {
+    choices.hidden = false;
+    choices.innerHTML = `<div class="label">${escapeHTML(voice.pending.action.prompt)}</div>`
+      + voice.pending.action.choices.map((choice, i) => `<button type="button" data-pick="${i}">${escapeHTML(choice.label)}</button>`).join('')
+      + '<button type="button" class="quiet" data-pick="-1">None of these</button>';
+  } else {
+    choices.hidden = true;
+    choices.innerHTML = '';
+  }
+  const list = $('#voiceResults');
+  list.hidden = !voice.results.length;
+  list.innerHTML = voice.results.map((r) => `<li class="${r.kind}">${escapeHTML(r.text)}</li>`
+    + (r.lines || []).map((line) => `<li class="sub">${escapeHTML(line)}</li>`).join('')).join('');
+  $('#voiceUndo').hidden = !(voice.undo && !listening && !voice.pending);
+  $('#voiceDone').textContent = listening ? 'Stop' : 'Done';
+  $('#voiceType').textContent = voice.typing ? 'Talk' : 'Type';
+  $('#voiceType').hidden = voice.typing && !Recognition;
+  $('#voiceHelp').hidden = !!(voice.results.length || voice.pending);
+}
+
+/** Starts listening (a new recognizer each time: iOS can get stuck reusing one). */
+function voiceListen() {
+  if (!Recognition) { voiceTypeMode(); return; }
+  voiceStop(true);
+  let recognizer;
+  try { recognizer = new Recognition(); } catch { voiceProblem('service-not-allowed'); return; }
+  recognizer.lang = 'en-US';
+  recognizer.interimResults = true;
+  recognizer.continuous = false;
+  recognizer.maxAlternatives = 3;
+  Object.assign(voice, { recognizer, listening: true, typing: false, transcript: '', alternatives: [], error: null, cancelled: false });
+  voice.heard = '';
+  voice.results = [];
+  voice.pending = null;
+  recognizer.onresult = (event) => {
+    let before = '';
+    let text = '';
+    for (let i = 0; i < event.results.length; i++) {
+      text += event.results[i][0].transcript;
+      if (i < event.results.length - 1) before += event.results[i][0].transcript;
+    }
+    const last = event.results[event.results.length - 1];
+    const options = [];
+    for (let j = 0; j < last.length; j++) options.push((before + last[j].transcript).trim());
+    voice.transcript = text.trim();
+    voice.alternatives = options;
+    renderVoice();
+  };
+  recognizer.onerror = (event) => { voice.error = event.error || 'unknown'; };
+  recognizer.onend = () => {
+    if (voice.recognizer !== recognizer) return;
+    voice.recognizer = null;
+    voice.listening = false;
+    clearTimeout(voice.timer);
+    if (voice.cancelled) { renderVoice(); return; }
+    if (voice.transcript) {
+      const options = voice.alternatives.length ? voice.alternatives : [voice.transcript];
+      voiceRun(options.length > 1 ? window.DeadlinesVoice.best(options, voiceContext()) || voice.transcript : options[0]);
+    } else {
+      voiceProblem(voice.error || 'no-speech');
+    }
+  };
+  try {
+    recognizer.start();
+  } catch {
+    voice.listening = false;
+    voice.recognizer = null;
+    voiceProblem('service-not-allowed');
+    return;
+  }
+  voice.timer = setTimeout(() => { try { recognizer.stop(); } catch {} }, 15000);
+  renderVoice();
+}
+
+/** Stops listening: `cancel` throws away what was heard. */
+function voiceStop(cancel) {
+  clearTimeout(voice.timer);
+  const recognizer = voice.recognizer;
+  if (!recognizer) return;
+  voice.cancelled = !!cancel;
+  try { cancel ? recognizer.abort() : recognizer.stop(); } catch {}
+  if (cancel) { voice.recognizer = null; voice.listening = false; }
+}
+
+function voiceProblem(error) {
+  const messages = {
+    'no-speech': 'Didn’t hear anything. Tap the mic and try again.',
+    'not-allowed': 'Deadlines isn’t allowed to use the microphone. Tap Allow when it asks (or allow it in the Settings app). You can type here instead.',
+    'service-not-allowed': 'Speech recognition isn’t available here. Type the command, or tap 🎤 on the keyboard and speak.',
+    'audio-capture': 'No microphone was found. Type the command instead.',
+    network: 'Speech recognition needs the internet right now. Type the command, or tap 🎤 on the keyboard and speak.',
+    aborted: '',
+  };
+  const text = error in messages ? messages[error] : `Couldn’t listen (${error}). Type the command instead.`;
+  if (text) voice.results = [{ kind: 'miss', text }];
+  if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(error) || !(error in messages)) voice.typing = true;
+  renderVoice();
+}
+
+function voiceTypeMode() {
+  voiceStop(true);
+  voice.typing = true;
+  renderVoice();
+  $('#voiceInput').focus();
+}
+
+function openVoice() {
+  blurLines();
+  voice.results = [];
+  voice.heard = '';
+  voice.pending = null;
+  voice.undo = null;
+  $('#voiceShade').hidden = false;
+  if (Recognition) voiceListen(); else voiceTypeMode();
+}
+
+function closeVoice() {
+  voiceStop(true);
+  if (captureLog) voiceFinish();
+  voice.pending = null;
+  voice.typing = false;
+  $('#voiceInput').blur();
+  $('#voiceShade').hidden = true;
+}
+
 
 /** Return: split the line at the cursor (an empty to-do or list line turns into plain text instead). */
 function splitLine(id, element) {
@@ -1597,6 +2042,23 @@ function bindUI() {
     if (on && !$('#editDue').value) $('#editDue').value = toLocalInput(tomorrowEvening());
   });
   $('#more').addEventListener('click', () => { blurLines(); renderTabs(); $('#menuShade').hidden = false; });
+  $('#mic').addEventListener('click', openVoice);
+  $('#voiceShade').addEventListener('click', (event) => { if (event.target === $('#voiceShade')) closeVoice(); });
+  $('#voiceMic').addEventListener('click', () => { if (voice.listening) voiceStop(false); else voiceListen(); });
+  $('#voiceDone').addEventListener('click', () => { if (voice.listening) voiceStop(false); else closeVoice(); });
+  $('#voiceType').addEventListener('click', () => { if (voice.typing) { voice.typing = false; voiceListen(); } else voiceTypeMode(); });
+  $('#voiceUndo').addEventListener('click', () => voiceUndo(false));
+  $('#voiceChoices').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-pick]');
+    if (button) voicePick(Number(button.dataset.pick));
+  });
+  $('#voiceForm').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = $('#voiceInput').value.trim();
+    if (!text) return;
+    $('#voiceInput').value = '';
+    voiceRun(text);
+  });
   $('#menuShade').addEventListener('click', (event) => { if (event.target === $('#menuShade')) $('#menuShade').hidden = true; });
   $('#menuClose').addEventListener('click', () => { $('#menuShade').hidden = true; });
   $('#menuChecked').addEventListener('click', () => { $('#menuShade').hidden = true; removeCheckedTodos(); });
