@@ -216,6 +216,7 @@
       .replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, ' - ')
       .replace(/\s+/g, ' ').trim();
     s = s.replace(/^["']+|["']+$/g, '').replace(/[.!?]+$/g, '').trim();
+    s = fixHearing(s);
     // Ordinals in dates: "december twenty first", "the fifth".
     s = s.replace(/\b(twenty|thirty)[\s-](first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\b/g,
       (m, tens, unit) => String(TENS[tens] + ORDINALS[unit]) + suffix(TENS[tens] + ORDINALS[unit]));
@@ -226,6 +227,8 @@
     s = s.replace(new RegExp('\\b(' + Object.keys(ORDINALS).join('|') + ')\\s+of\\s+' + MONTH_RE, 'g'),
       (m, ord, month) => ORDINALS[ord] + suffix(ORDINALS[ord]) + ' of ' + month);
     s = wordsToNumbers(s);
+    // "pset 3 four cos 324": "for" heard as "four".
+    s = s.replace(/\b(\d{1,3})\s+4\s+(?:the\s+)?([a-z]{3,})(\s+\d{3})\b/g, (m, n, word, number) => (isDeptWord(word) ? n + ' for ' + word + number : m));
     s = s.replace(/\b(\d{1,2})\s*o'?\s?clock\b/g, '$1:00');
     s = s.replace(/\b(\d{1,2}(?::\d{2})?|\d{1,2} \d{2})\s*a\.?\s?m\.?(?![a-z])/g, '$1 am');
     s = s.replace(/\b(\d{1,2}(?::\d{2})?|\d{1,2} \d{2})\s*p\.?\s?m\.?(?![a-z])/g, '$1 pm');
@@ -234,7 +237,7 @@
     s = s.replace(/\b(ps|hw|pset|lab|quiz|exam|test|ch|chapter|lecture|week|unit|project|problem set)(\d+)\b/g, '$1 $2');
     s = s.replace(/\bto-do\b/g, 'to do').replace(/\btodos\b/g, 'to dos');
     // Letters spelled out: "c o s 324", "c.o.s. 324".
-    s = s.replace(/\b([a-z])[\s.-]+([a-z])[\s.-]+([a-z])\.?\s+(\d{3})\b/g, '$1$2$3 $4');
+    s = s.replace(/\b([a-z])[\s.-]+([a-z])[\s.-]+([a-z])\.?\s+(?=\d)/g, (m, a, b, c) => (isDeptWord(a + b + c) ? a + b + c + ' ' : m));
     // A class number said in pieces: "cos 3 24", "mat 2 02", "orf 3 0 9", "cos 3 hundred 24".
     s = s.replace(/\b([a-z]{3,})\s+(\d)\s+(\d{2})\b(?!\s*(?:am|pm|:))/g, (m, word, a, b) => (isDeptWord(word) ? word + ' ' + a + b : m));
     s = s.replace(/\b([a-z]{3,})\s+(\d)\s+(\d)\s+(\d)\b/g, (m, word, a, b, c) => (isDeptWord(word) ? word + ' ' + a + b + c : m));
@@ -244,6 +247,30 @@
       return found ? found.code.toLowerCase() + ' ' + number : m;
     });
     return s.replace(/\s+/g, ' ').trim();
+  }
+
+  /**
+   * Common ways speech recognition mishears these commands: "piece set" for pset, "homepage" in one word,
+   * "two home page" for "to home page", "up coming", "home work", "at pset 3" for "add pset 3".
+   */
+  function fixHearing(text) {
+    let s = ' ' + text + ' ';
+    s = s.replace(/\b(?:p|pee|pea|pe|piece|peace|pieces|peas|pes|ps)\.?[\s-]*(?:sets?|sat|sit)\b/g, 'pset');
+    s = s.replace(/\bpsets\b/g, 'pset');
+    s = s.replace(/\bhome[\s-]?works?\b/g, 'homework');
+    s = s.replace(/\bup[\s-]+coming\b/g, 'upcoming');
+    s = s.replace(/\bhome[\s-]?(?:pages?|screens?)\b|\bhomepage\b|\bhomescreen\b|\bmain page\b|\bfront page\b/g, 'home page');
+    s = s.replace(/\b(?:to[\s-]?do|todo)s?[\s-]+lists?\b/g, 'to do list');
+    s = s.replace(/\b(?:two|too)\s+(?=(?:the\s+|my\s+)?(?:home|upcoming|done|finished|completed|to do list)\b)/g, 'to ');
+    s = s.replace(/\bin\s?to\s+(?=(?:the\s+|my\s+)?(?:home|upcoming|done)\b)/g, 'into ');
+    s = s.replace(/\b(pset|homework|lab|quiz|chapter|exam|project|problem set|ps|hw|lecture|reading|essay|paper)\s+(?:number|no\.?|#)\s*(?=\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)/g, '$1 ');
+    s = s.replace(/\bcheck[\s-]of\b/g, 'check off').replace(/^\s*on[\s-]check\b/, ' uncheck');
+    // A command said in the past tense ("moved study for COS to done", "added pset 3 …") is still the command.
+    s = s.replace(/^\s*(moved|added|deleted|removed|marked|renamed|pushed|checked off|unchecked|created|put)\b/, (m, verb) => ' ' + ({
+      moved: 'move', added: 'add', deleted: 'delete', removed: 'remove', marked: 'mark', renamed: 'rename', pushed: 'push',
+      'checked off': 'check off', unchecked: 'uncheck', created: 'create', put: 'put',
+    })[verb]);
+    return s.trim();
   }
 
   function isDeptWord(word) {
@@ -775,10 +802,18 @@
   const TO_LIST_RE = new RegExp('\\s*\\b(?:to|into|onto|on|in|over to|under|in to|on to|back to|back into|back on)\\s+(?:the\\s+|my\\s+)?' + LIST_WORD + '(?:\\s+(?:page|tab|list|section|column))?\\b');
   const FROM_LIST_RE = new RegExp('\\s*\\b(?:from|off(?:\\s+of)?|out\\s+of|in|on|under|that\'?s?\\s+(?:in|on))\\s+(?:the\\s+|my\\s+)?' + LIST_WORD + '(?:\\s+(?:page|tab|list|section|column))?\\b');
 
+  const BARE_LIST_END_RE = new RegExp('\\s+(?:the\\s+|my\\s+)?(home|upcoming|done|to do list)\\s+(?:page|tab|list|section)$|\\s+(?:the\\s+|my\\s+)?(to do list)$');
+
   /** Pulls "to upcoming" / "from done" out of a phrase. */
   function takeList(text, re) {
     const m = re.exec(text);
-    if (!m) return { text, list: null };
+    if (!m) {
+      if (re === TO_LIST_RE) {
+        const end = BARE_LIST_END_RE.exec(text);   // "… home page" with the "to" lost
+        if (end) return { text: text.slice(0, end.index).trim(), list: listOf(end[1] || end[2]) };
+      }
+      return { text, list: null };
+    }
     return { text: (text.slice(0, m.index) + ' ' + text.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(), list: listOf(m[1]) };
   }
 
@@ -843,11 +878,12 @@
     const now = new Date(ctx.now || Date.now());
     let s = normalize(clauseText);
     // Fillers around the command itself.
-    s = s.replace(/^(?:(?:ok(?:ay)?|hey|um+|uh+|so|and|also|now|then|next|alright|all right|please|yeah|yes|actually|oh|well)[,\s]+)+/, '')
+    s = s.replace(/^(?:(?:ok(?:ay)?|hey|hi|um+|uh+|so|and|also|now|then|next|alright|all right|please|yeah|yes|actually|oh|well|deadlines?|jarvis|siri)[,\s]+)+/, '')
       .replace(/^(?:can you|could you|would you|will you|i want you to|i'd like you to|i need you to|i want to|i'd like to|let's|lets|go ahead and|please|just)\s+/, '')
       .replace(/^(?:can you|could you|would you|please|just)\s+/, '')
       .replace(/^(?:i need to|i have to|i want to|i wanna|i gotta|i'd like to|i would like to|i'm going to|im going to|i'm gonna|gonna|you can|you should|let me)\s+(?=(?:add|ad|create|move|delete|remove|mark|check|uncheck|put|send|rename|change|push|reschedule|clear|cross|set|take|get rid of|drop|erase|schedule|show|go to|bring|restore|postpone|extend|delay|cancel)\b)/, '')
-      .replace(/^ad\s+/, 'add ')
+      .replace(/^(?:hey|ok|okay)\s+(?:deadlines?|jarvis|siri)\b[,\s]*/, '')
+      .replace(/^(?:ad|at|had|ed|odd)\s+(?!\d|noon|midnight|night|the end|end\b|some point)/, 'add ')
       .replace(/[,\s]+(?:please|thanks|thank you|for me|real quick|now)$/, '')
       .replace(/[,\s]+(?:please|thanks|thank you|for me)$/, '')
       .replace(/\s*,\s*/g, ', ').replace(/(?:,\s*)+$/, '').replace(/^,\s*/, '').replace(/\s+/g, ' ').trim();
@@ -1339,6 +1375,7 @@
   /** A new Home line: under a matching label ("COS:") if there is one, otherwise at the end of the page. */
   function homeLineAction(body, kind, section, course, ctx) {
     let text = cleanLine(originalWords(body));
+    if (looksLikeAssignment(body.toLowerCase())) text = text.replace(/\s+(?:for|in|from|of)\s+(?=[A-Z]{3} \d{3}[A-Z]?\b)/, ' ');
     text = upperDepartments(text, ctx);
     text = capitalize(text);
     if (!text) return { op: 'none', say: 'Didn’t catch what to add.' };
@@ -1466,9 +1503,10 @@
   function clauses(text) {
     const s = String(text || '').replace(/\s+/g, ' ').trim();
     if (!s) return [];
+    const onlyWakeWords = /^(?:(?:hey|hi|ok(?:ay)?|um+|uh+|so|please|deadlines?|jarvis|siri)[\s,]*)+$/i;
     return s
       .split(new RegExp('\\s*(?:[.;!?]+\\s+|,?\\s+and then\\s+|,?\\s+then\\s+|,?\\s+after that\\s+|,?\\s+and also\\s+|,?\\s+also\\s+(?=' + VERB_START + '\\b)|,?\\s+plus\\s+(?=' + VERB_START + '\\b)|,\\s*(?:and\\s+)?(?=' + VERB_START + '\\b)|\\s+and\\s+(?=' + VERB_START + '\\b))', 'i'))
-      .map((part) => part.trim()).filter(Boolean);
+      .map((part) => part.trim()).filter((part) => part && !onlyWakeWords.test(part));
   }
 
   function understandJSON(clause, contextJSON) {
