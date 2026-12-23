@@ -236,6 +236,18 @@
   .voice-choices button:active { background: rgba(255, 255, 255, 0.16); }
   .voice-choices button.quiet { background: none; color: var(--dim); font-size: 14px; padding: 8px 12px; }
   .voice-help { margin: 10px 0 0; font-size: 12px; color: var(--dimmer); line-height: 1.4; }
+  .voice-level { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); margin-top: 8px; overflow: hidden; }
+  .voice-level i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--urgent); transition: width 0.08s linear; }
+  .voice-setup { background: rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 12px 12px 10px; margin: 2px 0 10px; }
+  .voice-setup h3 { margin: 0 0 4px; font-size: 15px; }
+  .voice-setup p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.4; color: var(--dim); }
+  .voice-setup .buttons { margin: 0; flex-wrap: wrap; }
+  .voice-load { margin: 2px 0 10px; }
+  .voice-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+  .voice-bar i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width 0.25s ease-out; }
+  .voice-load-text { margin-top: 6px; font-size: 12.5px; line-height: 1.35; color: var(--dim); }
+  .voice-engine { margin: 8px 0 0; font-size: 12px; line-height: 1.4; color: var(--dimmer); }
+  .voice-engine button { color: var(--accent); font-size: 12px; font-weight: 600; }
   .card { margin: 12px 16px; padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--hair); }
   .card h2 { margin: 0 0 6px; font-size: 16px; }
   .card p { margin: 0 0 10px; color: var(--dim); font-size: 13.5px; }
@@ -338,6 +350,7 @@
     <button id="menuRefresh" type="button">Refresh</button>
     <button id="menuSetup" type="button">Set up again with a new code</button>
     <button id="menuForget" type="button">Forget this phone</button>
+    <button id="menuVoiceModel" type="button" hidden>Delete the voice model</button>
     <button id="menuClose" class="quiet" type="button">Close</button>
   </div>
 </div>
@@ -349,12 +362,18 @@
       <div class="voice-heard">
         <div id="voiceState" class="voice-state">Listening…</div>
         <div id="voiceText" class="voice-text"></div>
+        <div id="voiceLevel" class="voice-level" hidden><i></i></div>
       </div>
     </div>
     <form id="voiceForm" class="voice-form" autocomplete="off" hidden>
       <input id="voiceInput" class="input" type="text" enterkeyhint="go" autocapitalize="off" autocorrect="on" spellcheck="false"
              placeholder="“add pset 3 for COS 324 due Friday”">
     </form>
+    <div id="voiceSetup" class="voice-setup" hidden></div>
+    <div id="voiceLoad" class="voice-load" hidden>
+      <div class="voice-bar"><i id="voiceBar"></i></div>
+      <div id="voiceLoadText" class="voice-load-text"></div>
+    </div>
     <div id="voiceChoices" class="voice-choices" hidden></div>
     <ul id="voiceResults" class="voice-results" hidden></ul>
     <div class="buttons">
@@ -365,6 +384,7 @@
     </div>
     <p id="voiceHelp" class="voice-help">Try “add pset 12 for MAT 202 due Thursday”, “move study for COS to done”, “delete it from Done”,
       “push the essay to Monday”, “rename Udemy to Udemy course” or “what’s due this week?”</p>
+    <p id="voiceEngine" class="voice-engine" hidden></p>
   </div>
 </div>
 
@@ -1088,7 +1108,643 @@ let captureLog = null;   // while a voice command runs: how each changed record 
 const voice = {
   recognizer: null, listening: false, typing: false, transcript: '', alternatives: [], heard: '', error: null,
   queue: [], pending: null, results: [], undo: null, last: [], timer: null, cancelled: false,
+  session: 0, working: false, setup: false, manualStop: false,
 };
+
+// ---------- On-device voice: Whisper, running on this phone ----------
+// Whisper (OpenAI's open speech model, the English "base" size) runs right here with Transformers.js: on the phone's
+// graphics chip (WebGPU) when it can, on the CPU otherwise. Your audio never leaves the phone. The model is downloaded
+// once from Hugging Face (public files) and kept in the phone's storage. It's primed with your classes and the names
+// on your lists, so it writes "pset 3 for COS 324" instead of "piece set three for cause".
+
+const ONDEVICE = {
+  lib: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js',
+  model: 'onnx-community/whisper-base.en',
+  cache: 'transformers-cache',   // where Transformers.js keeps the files
+  setups: {
+    // The graphics chip: full-precision encoder, 4-bit decoder (what Hugging Face's WebGPU Whisper demo uses).
+    webgpu: { name: 'webgpu', device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' },
+      files: ['onnx/encoder_model.onnx', 'onnx/decoder_model_merged_q4.onnx'], mb: 240, modelMB: 207 },
+    // The CPU: 8-bit, a smaller download, a few seconds per command.
+    wasm: { name: 'wasm', device: 'wasm', dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' },
+      files: ['onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx'], mb: 110, modelMB: 77 },
+  },
+};
+const VOICE_KEYS = { engine: 'deadlines.voiceEngine', setup: 'deadlines.voiceSetup', ready: 'deadlines.voiceReady', risk: 'deadlines.voiceRisk' };
+const ears = {
+  setupName: null, onPhone: null, status: 'idle', got: 0, total: 0, error: '', trouble: '', gone: false, fails: 0,
+  T: null, tokenizer: null, processor: null, model: null, loading: null, allowDownload: false, realFetch: null, rec: null,
+};
+
+function readKey(key) { try { return localStorage.getItem(key) || ''; } catch { return ''; } }
+function writeKey(key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} }
+/** 'device' (on-device voice), 'iphone' (the phone's built-in speech recognition), or '' (not chosen yet). */
+function voiceEngine() { return readKey(VOICE_KEYS.engine); }
+function setVoiceEngine(engine) { writeKey(VOICE_KEYS.engine, engine); }
+function speechName() { return onIPhone ? 'iPhone speech' : 'built-in speech'; }
+function earsSetup() { return ONDEVICE.setups[ears.setupName || 'webgpu']; }
+function shortError(error) {
+  const text = String((error && error.message) || error || 'unknown problem');
+  return text.length > 90 ? text.slice(0, 87) + '…' : text;
+}
+
+/** Whether this browser can record you and run the model at all. */
+function ondeviceCan() {
+  return typeof WebAssembly === 'object' && 'caches' in window && typeof window.MediaRecorder === 'function'
+    && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
+    && !!(window.OfflineAudioContext || window.webkitOfflineAudioContext || window.AudioContext || window.webkitAudioContext);
+}
+function canTalk() { return !!Recognition || ondeviceCan(); }
+
+/** At start-up: which version fits this phone, whether it's downloaded already, and whether it crashed last time. */
+async function earsCheck() {
+  if (!ondeviceCan()) return;
+  let risk = null;
+  try { risk = JSON.parse(readKey(VOICE_KEYS.risk) || 'null'); } catch {}
+  clearRisk();
+  if (risk && Date.now() - risk.at < 30 * 60 * 1000) {
+    // Deadlines closed while the model was starting or running: most likely the phone ran out of memory.
+    if (risk.setup === 'webgpu') {
+      writeKey(VOICE_KEYS.setup, 'wasm');
+      ears.trouble = 'gpu';
+      ears.error = 'Deadlines closed while it was starting';
+    } else {
+      setVoiceEngine('iphone');
+      toast(`On-device voice closed Deadlines on this phone, so voice uses ${speechName()} again.`);
+    }
+  }
+  ears.setupName = await pickSetup();
+  ears.onPhone = await modelOnPhone(earsSetup());
+  if (!ears.onPhone && readKey(VOICE_KEYS.ready) === ears.setupName) ears.gone = true;
+  earsRender();
+}
+
+async function pickSetup() {
+  const saved = readKey(VOICE_KEYS.setup);
+  if (ONDEVICE.setups[saved]) return saved;
+  try { if (navigator.gpu && await navigator.gpu.requestAdapter()) return 'webgpu'; } catch {}
+  return 'wasm';
+}
+
+/** True when the model's big files are saved on this phone. */
+async function modelOnPhone(setup) {
+  try {
+    if (!(await caches.has(ONDEVICE.cache))) return false;
+    const cache = await caches.open(ONDEVICE.cache);
+    const paths = (await cache.keys()).map((request) => { try { return new URL(request.url).pathname; } catch { return request.url; } });
+    return setup.files.every((file) => paths.some((path) => path.endsWith('/' + file)));
+  } catch { return false; }
+}
+
+/** Takes one version's files off the phone (after switching to the other one). */
+async function earsDrop(setup) {
+  try {
+    const cache = await caches.open(ONDEVICE.cache);
+    for (const request of await cache.keys()) {
+      const path = new URL(request.url).pathname;
+      if (setup.files.some((file) => path.endsWith('/' + file))) await cache.delete(request);
+    }
+  } catch {}
+}
+
+/** Gets the model ready: from the phone's storage, or downloading it when `download` is true. One load at a time. */
+function earsEnsure(download) {
+  if (ears.status === 'ready' && ears.model) return Promise.resolve();
+  if (download) ears.allowDownload = true;
+  if (ears.loading) return ears.loading;
+  ears.allowDownload = !!download;
+  const name = ears.setupName || 'wasm';
+  Object.assign(ears, { status: download && ears.onPhone !== true ? 'downloading' : 'loading', got: 0, total: 0, error: '', trouble: '' });
+  ears.loading = earsLoad(ONDEVICE.setups[name])
+    .then((parts) => {
+      Object.assign(ears, parts, { status: 'ready', onPhone: true, gone: false, fails: 0 });
+      writeKey(VOICE_KEYS.ready, name);
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch {}
+    }, async (error) => {
+      clearRisk();
+      await earsFailed(error, name);
+      throw error;
+    })
+    .finally(() => { ears.loading = null; earsRender(); });
+  earsRender();
+  return ears.loading;
+}
+
+async function earsLoad(setup) {
+  const T = ears.T || (ears.T = await import(ONDEVICE.lib));
+  const env = T.env;
+  env.allowLocalModels = false;
+  env.allowRemoteModels = true;
+  env.useBrowserCache = true;
+  try { env.backends.onnx.wasm.numThreads = 1; } catch {}
+  if (!ears.realFetch) {
+    ears.realFetch = typeof env.fetch === 'function' ? env.fetch : (...args) => fetch(...args);
+    env.fetch = earsFetch;
+  }
+  const sizes = new Map();
+  let painted = 0;
+  let risky = false;
+  const progress_callback = (info) => {
+    if (!info || !info.file) return;
+    if (info.status === 'progress' && info.total) sizes.set(info.file, [Math.min(info.loaded || 0, info.total), info.total]);
+    else if (info.status === 'done' && sizes.has(info.file)) { const size = sizes.get(info.file); size[0] = size[1]; }
+    let got = 0;
+    let total = 0;
+    for (const [part, whole] of sizes.values()) { got += part; total += whole; }
+    ears.got = got;
+    ears.total = Math.max(total, setup.modelMB * 1e6);
+    // Once the big files are in, a crash from here on means the model starting up (most likely out of memory).
+    if (!risky && setup.files.every((file) => [...sizes.entries()].some(([name, size]) => name.endsWith(file.split('/').pop()) && size[0] >= size[1]))) {
+      risky = true;
+      markRisk(setup.name);
+    }
+    const now = Date.now();
+    if (now - painted > 200) { painted = now; earsRender(); }
+  };
+  const Model = T.WhisperForConditionalGeneration || T.AutoModelForSpeechSeq2Seq;
+  const [tokenizer, processor, model] = await Promise.all([
+    T.AutoTokenizer.from_pretrained(ONDEVICE.model, { progress_callback }),
+    T.AutoProcessor.from_pretrained(ONDEVICE.model, { progress_callback }),
+    Model.from_pretrained(ONDEVICE.model, { progress_callback, device: setup.device, dtype: setup.dtype }),
+  ]);
+  markRisk(setup.name);
+  if (setup.device === 'webgpu') {
+    // One silent run now builds the graphics chip's programs, so your first command isn't the slow one.
+    const warm = await processor(new Float32Array(16000));
+    await model.generate({ ...warm, max_new_tokens: 1 });
+  }
+  clearRisk();
+  return { tokenizer, processor, model };
+}
+
+/** The model's downloads go through here: nothing big downloads unless you said so, and offline still works. */
+async function earsFetch(input, init) {
+  const href = typeof input === 'string' ? input : (input && (input.url || input.href)) || String(input);
+  const hub = /^https:\/\/([a-z0-9-]+\.)*(huggingface\.co|hf\.co)\//i.test(href);
+  const big = /\.onnx(_data)?([?#]|$)/i.test(href);
+  if (hub && big && !ears.allowDownload) throw new Error('not-downloaded');
+  try {
+    return await ears.realFetch(input, init);
+  } catch (error) {
+    // Offline: a small optional file that was never saved (because it doesn't exist) mustn't stop the model loading.
+    if (hub && !big) return new Response('', { status: 404, statusText: 'Offline' });
+    throw error;
+  }
+}
+
+function markRisk(setupName) { if (!document.hidden) writeKey(VOICE_KEYS.risk, JSON.stringify({ setup: setupName, at: Date.now() })); }
+function clearRisk() { writeKey(VOICE_KEYS.risk, ''); }
+
+function isNetworkError(error) {
+  const text = String((error && (error.message || error.name)) || error || '');
+  return navigator.onLine === false || /failed to fetch|load failed|network|connection|offline|timed? ?out|fetch/i.test(text);
+}
+
+async function earsFailed(error, name) {
+  const model = ears.model;
+  Object.assign(ears, { status: 'failed', model: null, tokenizer: null, processor: null, error: shortError(error) });
+  try { if (model && model.dispose) model.dispose(); } catch {}
+  const missing = String((error && error.message) || error).includes('not-downloaded')
+    || (!ears.allowDownload && !(await modelOnPhone(ONDEVICE.setups[name])));
+  if (missing) {
+    Object.assign(ears, { status: 'idle', onPhone: false, trouble: '', gone: readKey(VOICE_KEYS.ready) === name });
+    writeKey(VOICE_KEYS.ready, '');
+  } else if (isNetworkError(error)) ears.trouble = 'network';
+  else ears.trouble = name === 'webgpu' ? 'gpu' : 'cpu';
+}
+
+/** After the model failed: say why, and offer what would fix it. */
+function earsTrouble() {
+  voice.listening = false;
+  voice.working = false;
+  if (ears.trouble === 'cpu') {
+    setVoiceEngine('iphone');
+    voice.setup = false;
+    voice.results = [{ kind: 'miss', text: `On-device voice couldn’t run on this phone (${ears.error}). Voice uses ${speechName()} now; tap the mic to talk.` }];
+    renderVoice();
+    return;
+  }
+  voiceOffer();
+}
+
+/** The card that asks before downloading (or explains what went wrong). */
+function voiceOffer() {
+  voiceStop(true);
+  Object.assign(voice, { setup: true, results: [], heard: '', typing: false, working: false });
+  renderVoice();
+}
+
+function offerCopy() {
+  const size = `about ${earsSetup().mb} MB`;
+  if (ears.trouble === 'gpu') return {
+    title: 'Try the CPU version?',
+    text: `The fast version of the voice model didn’t work on this phone (${ears.error}). The CPU version is a smaller download (about ${ONDEVICE.setups.wasm.mb} MB) and takes a few seconds per command.`,
+    ok: 'Download it',
+  };
+  if (ears.trouble === 'network') return {
+    title: 'The download didn’t finish',
+    text: 'Check your connection (Wi-Fi is best) and try again. Keep Deadlines open until it’s done.',
+    ok: 'Try again',
+  };
+  if (ears.gone) return {
+    title: 'The voice model was cleared',
+    text: `iOS removed it to free up space. Download it again (${size}) to keep using on-device voice.`,
+    ok: 'Download again',
+  };
+  return {
+    title: 'On-device voice',
+    text: `Deadlines can understand you with Whisper, an AI speech model that runs entirely on this phone: your voice never leaves it, and it’s primed with your classes and words like “pset”. It’s a one-time download of ${size} (use Wi-Fi). Keep Deadlines open until it’s done.`,
+    ok: 'Download',
+  };
+}
+
+async function earsDownload() {
+  if (ears.trouble === 'gpu') {
+    earsDrop(ONDEVICE.setups.webgpu);   // the fast version's files would only take up space now
+    ears.setupName = 'wasm';
+  }
+  if (!ears.setupName) ears.setupName = await pickSetup();
+  writeKey(VOICE_KEYS.setup, ears.setupName);
+  setVoiceEngine('device');
+  Object.assign(ears, { trouble: '', gone: false });
+  if (ears.status === 'failed') ears.status = 'idle';
+  Object.assign(voice, { setup: false, results: [] });
+  earsEnsure(true).then(() => {
+    if ($('#voiceShade').hidden) { toast('The voice model is ready. Tap the mic to talk.'); return; }
+    if (!voice.listening && !voice.working) { voice.results = [{ kind: 'ok', text: 'The voice model is ready. Tap the mic and talk.' }]; renderVoice(); }
+  }, () => {
+    if ($('#voiceShade').hidden) toast('The voice model didn’t finish. Tap the mic to see why.');
+    else if (!voice.listening && !voice.working) earsTrouble();
+  });
+  renderVoice();
+}
+
+/** Records what you say (the mic is on only until you pause or tap Stop), then the model reads it. */
+async function earsListen() {
+  voiceStop(true);
+  const session = ++voice.session;
+  const rec = {
+    session, stream: null, recorder: null, parts: [], ctx: null, poll: 0, started: 0, last: 0,
+    noise: 0.003, loudFor: 0, quietFor: 0, spoken: 0, total: 0, speech: false, peak: 0, stopped: false, cancel: false, done: false,
+  };
+  ears.rec = rec;
+  Object.assign(voice, { listening: true, typing: false, working: false, setup: false, manualStop: false, transcript: '', alternatives: [],
+    error: null, cancelled: false, heard: '', results: [], pending: null });
+  voiceLevel(0);
+  renderVoice();
+  // Get the model ready while you talk (from the phone's storage; this never downloads anything).
+  if (ears.status !== 'ready') {
+    earsEnsure(false).catch(() => { if (ears.rec === rec && !rec.stopped) { earsStop(rec, true); earsTrouble(); } });
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (error) {
+    if (ears.rec === rec) ears.rec = null;
+    if (rec.stopped) return;
+    rec.stopped = true;
+    voice.listening = false;
+    const name = error && error.name;
+    voiceProblem(name === 'NotAllowedError' || name === 'SecurityError' ? 'not-allowed'
+      : name === 'NotFoundError' || name === 'NotReadableError' || name === 'OverconstrainedError' ? 'audio-capture' : 'record');
+    return;
+  }
+  rec.stream = stream;
+  if (rec.stopped) { earsRelease(rec); return; }
+  try {
+    const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+      .find((t) => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t));
+    rec.recorder = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+    rec.recorder.ondataavailable = (event) => { if (event.data && event.data.size) rec.parts.push(event.data); };
+    rec.recorder.onstop = () => earsRecorded(rec);
+    rec.recorder.onerror = () => { if (!rec.stopped) earsStop(rec, false); };
+    rec.recorder.start();
+  } catch {
+    rec.stopped = true;
+    earsRelease(rec);
+    if (ears.rec === rec) ears.rec = null;
+    voice.listening = false;
+    voiceProblem('record');
+    return;
+  }
+  rec.started = performance.now();
+  earsMeter(rec);
+  voice.timer = setTimeout(() => earsStop(rec, false), 15000);
+}
+
+/** Watches how loud you are, to stop by itself once you pause. (Where it can't hear levels, you tap Stop.) */
+function earsMeter(rec) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    rec.ctx = ctx;
+    const source = ctx.createMediaStreamSource(rec.stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    source.connect(analyser);
+    analyser.connect(mute);
+    mute.connect(ctx.destination);
+    if (ctx.state !== 'running' && ctx.resume) ctx.resume().catch(() => {});
+    const samples = new Float32Array(analyser.fftSize);
+    const bytes = new Uint8Array(analyser.fftSize);
+    rec.last = performance.now();
+    rec.poll = setInterval(() => {
+      if (rec.stopped) return;
+      const n = analyser.fftSize;
+      let sum = 0;
+      if (analyser.getFloatTimeDomainData) {
+        analyser.getFloatTimeDomainData(samples);
+        for (let i = 0; i < n; i++) sum += samples[i] * samples[i];
+      } else {
+        analyser.getByteTimeDomainData(bytes);
+        for (let i = 0; i < n; i++) { const v = (bytes[i] - 128) / 128; sum += v * v; }
+      }
+      earsLevel(rec, Math.sqrt(sum / n));
+    }, 50);
+  } catch {}
+}
+
+function earsLevel(rec, rms) {
+  const now = performance.now();
+  const dt = Math.min(0.1, Math.max(0, (now - rec.last) / 1000));   // a busy moment on the phone doesn't count as silence
+  rec.last = now;
+  rec.total += dt;
+  if (rms > rec.peak) rec.peak = rms;
+  if (rec.peak === 0) {   // no levels coming through (some phones): you stop it by tapping
+    if (rec.total > 1.5 && !voice.manualStop) { voice.manualStop = true; renderVoice(); }
+    return;
+  }
+  rec.noise = rms < rec.noise ? rms : rec.noise + (rms - rec.noise) * Math.min(1, dt / (rec.loudFor > 0 ? 20 : 2.5));
+  const loud = rec.total > 0.15 && rms > Math.max(0.01, rec.noise * 2.5);
+  if (loud) {
+    rec.loudFor += dt;
+    rec.spoken += dt;
+    rec.quietFor = 0;
+    if (rec.loudFor >= 0.12) rec.speech = true;
+  } else {
+    rec.loudFor = 0;
+    rec.quietFor += dt;
+  }
+  voiceLevel(Math.min(1, Math.sqrt(rms * 8)));
+  if (rec.speech && rec.spoken >= 0.3 && rec.quietFor > 1.4) earsStop(rec, false);
+  else if (rec.spoken < 0.3 && rec.total > 8) earsStop(rec, false);
+}
+
+/** Stops recording: `cancel` throws it away, otherwise the model reads it. */
+function earsStop(rec, cancel) {
+  if (!rec || rec.stopped) return;
+  rec.stopped = true;
+  rec.cancel = !!cancel;
+  clearTimeout(voice.timer);
+  clearInterval(rec.poll);
+  Object.assign(voice, { listening: false, manualStop: false, working: !cancel });
+  voiceLevel(0);
+  try {
+    if (rec.recorder && rec.recorder.state !== 'inactive') rec.recorder.stop();   // its "stop" event hands over the audio
+    else earsRecorded(rec);
+  } catch { earsRecorded(rec); }
+  renderVoice();
+}
+
+function earsRelease(rec) {
+  clearInterval(rec.poll);
+  try { if (rec.stream) rec.stream.getTracks().forEach((track) => track.stop()); } catch {}
+  try { if (rec.ctx && rec.ctx.state !== 'closed') rec.ctx.close(); } catch {}
+}
+
+function voiceTrouble(code, message) { return Object.assign(new Error(message || code), { code }); }
+
+/** The recording is in: turn it into words, then into commands. */
+async function earsRecorded(rec) {
+  if (rec.done) return;
+  rec.done = true;
+  rec.stopped = true;
+  earsRelease(rec);
+  if (ears.rec === rec) ears.rec = null;
+  if (rec.cancel || rec.session !== voice.session) return;
+  const current = () => rec.session === voice.session;
+  voice.listening = false;
+  try {
+    if (!rec.parts.length || (rec.peak > 0 && rec.spoken < 0.3)) throw voiceTrouble('no-speech');
+    const blob = new Blob(rec.parts, { type: (rec.recorder && rec.recorder.mimeType) || rec.parts[0].type || 'audio/mp4' });
+    let audio;
+    try { audio = trimSilence(await decode16k(blob)); } catch { throw voiceTrouble('record'); }
+    if (audio.length < 16000 * 0.3) throw voiceTrouble('no-speech');
+    voice.working = true;
+    renderVoice();
+    if (ears.status !== 'ready') await earsEnsure(false);
+    if (!current()) return;
+    const text = await earsHear(audio);
+    if (!current()) return;
+    voice.working = false;
+    if (!text) { voiceProblem('unclear'); return; }
+    ears.fails = 0;
+    voiceRun(text);
+  } catch (error) {
+    if (!current()) return;
+    voice.working = false;
+    if (error && error.code) { voiceProblem(error.code); return; }
+    if (ears.status === 'failed' || (ears.status === 'idle' && !ears.model)) { earsTrouble(); return; }
+    ears.fails += 1;
+    if (ears.setupName === 'webgpu' && ears.fails >= 2) {
+      const model = ears.model;
+      Object.assign(ears, { trouble: 'gpu', error: shortError(error), status: 'failed', model: null });
+      try { if (model && model.dispose) model.dispose(); } catch {}
+      earsTrouble();
+      return;
+    }
+    voiceProblem('model', shortError(error));
+  }
+}
+
+/** The recording as 16 kHz mono samples, which is what Whisper reads. */
+async function decode16k(blob) {
+  const data = await blob.arrayBuffer();
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  let decoded = null;
+  if (OAC) { try { decoded = await decodeWith(new OAC(1, 16000, 16000), data.slice(0)); } catch {} }
+  if (!decoded) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    try { decoded = await decodeWith(ctx, data.slice(0)); } finally { try { ctx.close(); } catch {} }
+  }
+  let mono = decoded.getChannelData(0);
+  if (decoded.numberOfChannels > 1) {
+    mono = new Float32Array(mono);
+    for (let c = 1; c < decoded.numberOfChannels; c++) {
+      const other = decoded.getChannelData(c);
+      for (let i = 0; i < mono.length; i++) mono[i] += other[i];
+    }
+    for (let i = 0; i < mono.length; i++) mono[i] /= decoded.numberOfChannels;
+  }
+  return decoded.sampleRate === 16000 ? new Float32Array(mono) : resample16k(mono, decoded.sampleRate);
+}
+
+function decodeWith(ctx, data) {
+  return new Promise((resolve, reject) => {
+    try {
+      const promise = ctx.decodeAudioData(data, resolve, reject);
+      if (promise && typeof promise.then === 'function') promise.then(resolve, reject);
+    } catch (error) { reject(error); }
+  });
+}
+
+function resample16k(samples, rate) {
+  const ratio = rate / 16000;
+  const out = new Float32Array(Math.floor(samples.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(samples.length, Math.max(start + 1, Math.floor((i + 1) * ratio)));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += samples[j];
+    out[i] = sum / (end - start);
+  }
+  return out;
+}
+
+/** Cuts the quiet before and after you spoke: Whisper is quicker, and makes fewer things up, without it. */
+function trimSilence(samples) {
+  const frame = 480;   // 30 ms
+  const count = Math.floor(samples.length / frame);
+  const limit = 30 * 16000;   // Whisper reads at most 30 seconds
+  if (count < 4) return samples.slice(0, limit);
+  const levels = new Float32Array(count);
+  for (let f = 0; f < count; f++) {
+    let sum = 0;
+    for (let i = f * frame; i < (f + 1) * frame; i++) sum += samples[i] * samples[i];
+    levels[f] = Math.sqrt(sum / frame);
+  }
+  const sorted = Array.from(levels).sort((a, b) => a - b);
+  const threshold = Math.max(0.006, sorted[Math.floor(count * 0.1)] * 3);
+  let first = -1;
+  let last = -1;
+  for (let f = 0; f < count; f++) if (levels[f] > threshold) { if (first < 0) first = f; last = f; }
+  if (first < 0) return samples.slice(0, Math.min(samples.length, limit));
+  const start = Math.max(0, (first - 10) * frame);                        // 0.3 s before
+  const end = Math.min(samples.length, (last + 14) * frame, start + limit); // 0.4 s after
+  return samples.slice(start, end);
+}
+
+/** What Whisper heard, primed with your classes and the names on your lists. */
+async function earsHear(audio) {
+  const hints = window.DeadlinesVoice && window.DeadlinesVoice.hints ? window.DeadlinesVoice.hints(voiceContext()) : '';
+  const inputs = await ears.processor(audio);
+  const read = async (prefix) => {
+    markRisk(ears.setupName);
+    try {
+      const out = await ears.model.generate({ ...inputs, ...(prefix ? { decoder_input_ids: prefix } : {}), max_new_tokens: 64 });
+      const sequences = out && out.sequences ? out.sequences : out;
+      const rows = typeof sequences.tolist === 'function' ? sequences.tolist() : sequences;
+      const ids = Array.from(rows[0] || [], Number).slice(prefix ? prefix.length : 0);
+      return ids.length ? ears.tokenizer.decode(ids, { skip_special_tokens: true }) : '';
+    } finally {
+      clearRisk();
+    }
+  };
+  const prefix = earsPrefix(hints);
+  const primed = tidyHeard(await read(prefix));
+  if (!prefix || !earsEcho(primed, hints)) return primed;
+  // It may have just read the hints back (it does that when it can't make anything out): ask again without them,
+  // and go with that unless the hinted version makes clearly more sense as commands.
+  const plain = tidyHeard(await read(null));
+  if (!plain) return '';
+  return (primed && window.DeadlinesVoice ? window.DeadlinesVoice.best([plain, primed], voiceContext()) : '') || plain;
+}
+
+/**
+ * Whisper's "previous text" prompt, as the tokens its answer starts with:
+ * <|startofprev|> hints <|startoftranscript|> <|notimestamps|> (English-only models have no language or task token).
+ */
+function earsPrefix(hints) {
+  try {
+    if (!hints) return null;
+    const tokenizer = ears.tokenizer;
+    const config = ears.model.generation_config || {};
+    const end = Number.isInteger(config.eos_token_id) ? config.eos_token_id : 50256;
+    const id = (token) => {
+      try {
+        const value = tokenizer.convert_tokens_to_ids(token);
+        const n = Number(Array.isArray(value) ? value[0] : value);
+        return Number.isInteger(n) && n > end ? n : null;
+      } catch { return null; }
+    };
+    const start = Number.isInteger(config.decoder_start_token_id) ? config.decoder_start_token_id : id('<|startoftranscript|>');
+    const plain = Number.isInteger(config.no_timestamps_token_id) ? config.no_timestamps_token_id : id('<|notimestamps|>');
+    if (!start || !plain) return null;
+    const previous = id('<|startofprev|>') || plain - 2;
+    let words = Array.from(tokenizer.encode(' ' + hints.trim(), { add_special_tokens: false }), Number).filter((n) => n < end);
+    if (!words.length) return null;
+    if (words.length > 200) words = words.slice(-200);
+    const head = [start];
+    if (config.is_multilingual) {
+      const english = id('<|en|>');
+      const task = id('<|transcribe|>');
+      if (english) head.push(english);
+      if (task) head.push(task);
+    }
+    return [previous, ...words, ...head, plain];
+  } catch {
+    return null;
+  }
+}
+
+/** Whisper's notes ("[BLANK_AUDIO]", "(music)") and the things it says when there's nothing to hear. */
+function tidyHeard(text) {
+  let s = String(text || '').replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^[-–—•>\s]+/, '');
+  s = s.replace(/(\b[\w' ]{2,40}?[.,!?]?)(?:\s+\1){2,}/gi, '$1');   // stuck repeating: "to done to done to done"
+  if (/^(?:thank you(?: very much)?|thanks(?: for watching)?|you|bye)[.!]*$/i.test(s)) return '';
+  return s;
+}
+
+/** True when what came back looks like the hints read back rather than you. */
+function earsEcho(text, hints) {
+  if (!text) return true;
+  const flat = (value) => ' ' + String(value).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  const said = flat(text);
+  return said.trim().split(' ').length >= 3 && flat(hints).includes(said);
+}
+
+function voiceLevel(value) {
+  const bar = document.querySelector('#voiceLevel i');
+  if (bar) bar.style.width = Math.round(Math.max(0, Math.min(1, value)) * 100) + '%';
+}
+
+function earsPaintProgress() {
+  const total = ears.total || earsSetup().modelMB * 1e6;
+  const share = Math.max(0, Math.min(1, ears.got / total));
+  $('#voiceBar').style.width = (share * 100).toFixed(1) + '%';
+  $('#voiceLoadText').textContent = ears.got <= 0 ? 'Starting the download…'
+    : share >= 0.995 ? 'Finishing up…'
+      : `${Math.round(share * 100)}% · ${Math.round(ears.got / 1e6)} of ${Math.round(total / 1e6)} MB. You can close this panel; it keeps going while Deadlines is open.`;
+}
+
+function earsRender() {
+  if (!$('#voiceShade').hidden) renderVoice();
+  updateMenuVoice();
+}
+
+function updateMenuVoice() {
+  const button = $('#menuVoiceModel');
+  if (button) button.hidden = !(ears.onPhone || ears.status === 'ready') || ears.status === 'downloading' || ears.status === 'loading';
+}
+
+/** ••• → Delete the voice model. */
+async function forgetVoiceModel() {
+  if (!confirm(`Delete the on-device voice model? It frees up space on this phone. Voice will use ${speechName()} until you download it again.`)) return;
+  voiceStop(true);
+  const model = ears.model;
+  Object.assign(ears, { model: null, tokenizer: null, processor: null, status: 'idle', onPhone: false, gone: false, trouble: '', error: '' });
+  try { if (model && model.dispose) await model.dispose(); } catch {}
+  try { await caches.delete(ONDEVICE.cache); } catch {}
+  writeKey(VOICE_KEYS.ready, '');
+  setVoiceEngine('iphone');
+  updateMenuVoice();
+  toast('Deleted the voice model.');
+}
 
 /** Your lists, the way commands.js reads them. */
 function voiceContext(only) {
@@ -1315,15 +1971,43 @@ function voiceUndo(spoken) {
 
 function renderVoice() {
   const listening = voice.listening;
+  const offering = !!voice.setup;
+  const fetching = !offering && ears.status === 'downloading';
+  const device = voiceEngine() === 'device' && ondeviceCan();
   $('#voiceMic').classList.toggle('on', listening);
   $('#voiceMic').setAttribute('aria-label', listening ? 'Stop listening' : 'Talk');
-  $('#voiceState').textContent = listening ? 'Listening…' : voice.pending ? 'Which one?' : voice.typing && !voice.results.length ? 'Type a command'
-    : voice.results.length ? 'Done' : Recognition ? 'Tap the mic and talk' : 'Type a command';
+  $('#voiceState').textContent = offering ? 'Voice commands' : fetching ? 'Downloading the voice model'
+    : listening ? 'Listening…' : voice.working ? 'Understanding…' : voice.pending ? 'Which one?'
+      : voice.typing && !voice.results.length ? 'Type a command'
+        : voice.results.length ? 'Done' : canTalk() ? 'Tap the mic and talk' : 'Type a command';
   const text = $('#voiceText');
-  const quiet = listening ? !voice.transcript : !voice.heard;
+  let line = '';
+  let quiet = true;
+  if (listening) {
+    line = voice.transcript || (voice.manualStop ? 'Go ahead, then tap Stop.'
+      : device ? 'Go ahead, then pause… like “add pset 3 for COS 324 due Friday”.' : 'Go ahead… like “add pset 3 for COS 324 due Friday”.');
+    quiet = !voice.transcript;
+  } else if (voice.working) {
+    line = ears.status === 'ready' ? 'One moment…' : 'Getting the voice model ready…';
+  } else if (!offering && !fetching && voice.heard) {
+    line = `“${voice.heard}”`;
+    quiet = false;
+  } else if (voice.typing) {
+    line = 'Or tap 🎤 on the keyboard and speak.';
+  }
   text.classList.toggle('quiet', quiet);
-  text.textContent = listening ? (voice.transcript || 'Go ahead… like “add pset 3 for COS 324 due Friday”.')
-    : voice.heard ? `“${voice.heard}”` : voice.typing ? 'Or tap 🎤 on the keyboard and speak.' : '';
+  text.textContent = line;
+  $('#voiceLevel').hidden = !(listening && device);
+  const card = $('#voiceSetup');
+  card.hidden = !offering;
+  if (offering) {
+    const copy = offerCopy();
+    card.innerHTML = `<h3>${escapeHTML(copy.title)}</h3><p>${escapeHTML(copy.text)}</p><div class="buttons">`
+      + `<button class="pillbtn main" type="button" data-ears="download">${escapeHTML(copy.ok)}</button><span class="spacer"></span>`
+      + `<button class="pillbtn" type="button" data-ears="builtin">Use ${escapeHTML(speechName())}</button></div>`;
+  }
+  $('#voiceLoad').hidden = !fetching;
+  if (fetching) earsPaintProgress();
   $('#voiceForm').hidden = !voice.typing;
   const choices = $('#voiceChoices');
   if (voice.pending) {
@@ -1342,13 +2026,34 @@ function renderVoice() {
   $('#voiceUndo').hidden = !(voice.undo && !listening && !voice.pending);
   $('#voiceDone').textContent = listening ? 'Stop' : 'Done';
   $('#voiceType').textContent = voice.typing ? 'Talk' : 'Type';
-  $('#voiceType').hidden = voice.typing && !Recognition;
-  $('#voiceHelp').hidden = !!(voice.results.length || voice.pending);
+  $('#voiceType').hidden = voice.typing && !canTalk();
+  $('#voiceHelp').hidden = !!(voice.results.length || voice.pending || offering || fetching || voice.working);
+  const engine = $('#voiceEngine');
+  engine.hidden = !ondeviceCan() || offering || voice.typing;
+  if (!engine.hidden) {
+    engine.innerHTML = device
+      ? `On-device voice: your audio stays on this phone. <button type="button" data-ears="builtin">Use ${escapeHTML(speechName())}</button>`
+      : `Using ${escapeHTML(speechName())}. <button type="button" data-ears="device">Try on-device voice</button>`;
+  }
 }
 
-/** Starts listening (a new recognizer each time: iOS can get stuck reusing one). */
+/** Starts listening: on-device (Whisper) if you chose it, otherwise the phone's built-in speech recognition. */
 function voiceListen() {
+  voice.setup = false;
+  voice.working = false;
+  const engine = voiceEngine();
+  if (engine !== 'iphone' && ondeviceCan()) {
+    if (engine === 'device' && ears.status !== 'failed' && (ears.status === 'ready' || ears.status === 'loading' || ears.onPhone === true)) {
+      earsListen();
+      return;
+    }
+    if (engine === 'device' && ears.status === 'downloading') { voiceStop(true); voice.results = []; renderVoice(); return; }
+    if (engine === 'device' && ears.status === 'failed' && ears.trouble === 'cpu') { earsTrouble(); return; }
+    voiceOffer();
+    return;
+  }
   if (!Recognition) { voiceTypeMode(); return; }
+  // A new recognizer each time: iOS can get stuck reusing one.
   voiceStop(true);
   let recognizer;
   try { recognizer = new Recognition(); } catch { voiceProblem('service-not-allowed'); return; }
@@ -1403,6 +2108,7 @@ function voiceListen() {
 /** Stops listening: `cancel` throws away what was heard. */
 function voiceStop(cancel) {
   clearTimeout(voice.timer);
+  if (ears.rec) earsStop(ears.rec, cancel);
   const recognizer = voice.recognizer;
   if (!recognizer) return;
   voice.cancelled = !!cancel;
@@ -1410,9 +2116,12 @@ function voiceStop(cancel) {
   if (cancel) { voice.recognizer = null; voice.listening = false; }
 }
 
-function voiceProblem(error) {
+function voiceProblem(error, detail) {
   const messages = {
     'no-speech': 'Didn’t hear anything. Tap the mic and try again.',
+    unclear: 'Couldn’t make that out. Tap the mic and try again.',
+    record: 'Couldn’t record from the microphone. Tap the mic to try again, or type the command.',
+    model: `The voice model hit a problem${detail ? ` (${detail})` : ''}. Tap the mic to try again.`,
     'not-allowed': 'Deadlines isn’t allowed to use the microphone. Tap Allow when it asks (or allow it in the Settings app). You can type here instead.',
     'service-not-allowed': 'Speech recognition isn’t available here. Type the command, or tap 🎤 on the keyboard and speak.',
     'audio-capture': 'No microphone was found. Type the command instead.',
@@ -1426,7 +2135,9 @@ function voiceProblem(error) {
 }
 
 function voiceTypeMode() {
+  voice.session++;
   voiceStop(true);
+  Object.assign(voice, { setup: false, working: false });
   voice.typing = true;
   renderVoice();
   $('#voiceInput').focus();
@@ -1438,12 +2149,15 @@ function openVoice() {
   voice.heard = '';
   voice.pending = null;
   voice.undo = null;
+  voice.setup = false;
   $('#voiceShade').hidden = false;
-  if (Recognition) voiceListen(); else voiceTypeMode();
+  if (canTalk()) voiceListen(); else voiceTypeMode();
 }
 
 function closeVoice() {
+  voice.session++;
   voiceStop(true);
+  Object.assign(voice, { working: false, setup: false });
   if (captureLog) voiceFinish();
   voice.pending = null;
   voice.typing = false;
@@ -2041,13 +2755,23 @@ function bindUI() {
     $('#editDue').disabled = !on;
     if (on && !$('#editDue').value) $('#editDue').value = toLocalInput(tomorrowEvening());
   });
-  $('#more').addEventListener('click', () => { blurLines(); renderTabs(); $('#menuShade').hidden = false; });
+  $('#more').addEventListener('click', () => { blurLines(); renderTabs(); updateMenuVoice(); $('#menuShade').hidden = false; });
   $('#mic').addEventListener('click', openVoice);
   $('#voiceShade').addEventListener('click', (event) => { if (event.target === $('#voiceShade')) closeVoice(); });
   $('#voiceMic').addEventListener('click', () => { if (voice.listening) voiceStop(false); else voiceListen(); });
   $('#voiceDone').addEventListener('click', () => { if (voice.listening) voiceStop(false); else closeVoice(); });
   $('#voiceType').addEventListener('click', () => { if (voice.typing) { voice.typing = false; voiceListen(); } else voiceTypeMode(); });
   $('#voiceUndo').addEventListener('click', () => voiceUndo(false));
+  $('#voice').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-ears]');
+    if (!button) return;
+    const what = button.dataset.ears;
+    if (what === 'download') { earsDownload(); return; }
+    setVoiceEngine(what === 'device' ? 'device' : 'iphone');
+    Object.assign(voice, { setup: false, results: [], heard: '' });
+    voiceListen();
+  });
+  $('#menuVoiceModel').addEventListener('click', () => { $('#menuShade').hidden = true; forgetVoiceModel(); });
   $('#voiceChoices').addEventListener('click', (event) => {
     const button = event.target.closest('[data-pick]');
     if (button) voicePick(Number(button.dataset.pick));
@@ -2076,8 +2800,14 @@ function bindUI() {
   });
   window.addEventListener('online', renderStatus);
   window.addEventListener('offline', renderStatus);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { render(); return; }
+    // Leaving the app: the mic goes off, and a close from here on isn't the voice model's fault.
+    clearRisk();
+    if (ears.rec) voiceStop(true);
+  });
   setInterval(() => { if (tab !== 'home' && !document.hidden) renderList(); }, 30000);
+  earsCheck().catch(() => {});
 }
 
 // ---------- Setting up this phone ----------

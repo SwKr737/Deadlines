@@ -217,6 +217,9 @@
       .replace(/\s+/g, ' ').trim();
     s = s.replace(/^["']+|["']+$/g, '').replace(/[.!?]+$/g, '').trim();
     s = fixHearing(s);
+    // A comma where you paused is not a list: "pset 12 for mat 202, due thursday, to upcoming".
+    s = s.replace(new RegExp(',\\s*(?=(?:due|by|before|on|at|to|into|onto|in|for|under|from|next|this|tomorrow|today|tonight|'
+      + WEEKDAY_RE + '|' + MONTH_RE + ')\\b)', 'g'), ' ');
     // Ordinals in dates: "december twenty first", "the fifth".
     s = s.replace(/\b(twenty|thirty)[\s-](first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)\b/g,
       (m, tens, unit) => String(TENS[tens] + ORDINALS[unit]) + suffix(TENS[tens] + ORDINALS[unit]));
@@ -282,13 +285,117 @@
     return ({ 1: 'st', 2: 'nd', 3: 'rd' })[n % 10] || 'th';
   }
 
+  // ---------- Sounds-like: words the recognizer heard wrong ----------
+  // "pset 3 for cos 324" can come out as "pizza at three for coast through 24". Matching by sound against your own
+  // classes (and words like "pset") puts it back. A class is only swapped in when its number matches exactly.
+
+  /** A rough pronunciation key: "pset", "pizza at" and "piece set" all give "pst"; "cos" and "cause" give "ks". */
+  function soundKey(text) {
+    let w = String(text || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!w) return '';
+    w = w.replace(/^kn/, 'n').replace(/^wr/, 'r').replace(/^x/, 's')
+      .replace(/ph/g, 'f').replace(/ght/g, 't').replace(/gh(?![aeiou])/g, '')
+      .replace(/ck/g, 'k').replace(/sch/g, 'sk').replace(/tch/g, 'C').replace(/ch/g, 'C').replace(/sh/g, 'S').replace(/th/g, 'T')
+      .replace(/qu/g, 'kw').replace(/q/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/c/g, 'k').replace(/x/g, 'ks')
+      .replace(/z/g, 's').replace(/dg(?=[eiy])/g, 'j').replace(/g(?=[eiy])/g, 'j').replace(/v/g, 'f').replace(/w(?![aeiou])/g, '');
+    const first = /[aeiouy]/.test(w[0]) ? 'A' : w[0];
+    return (first + w.slice(1).replace(/[aeiouyhw]/g, '')).replace(/(.)\1+/g, '$1');
+  }
+
+  const DIGIT_SOUNDS = {
+    zero: '0', oh: '0', o: '0', one: '1', won: '1', two: '2', to: '2', too: '2', three: '3', through: '3', thru: '3',
+    tree: '3', free: '3', four: '4', for: '4', fore: '4', five: '5', six: '6', seven: '7', eight: '8', ate: '8', nine: '9',
+  };
+  const NOT_A_DEPARTMENT = new Set(['to', 'for', 'the', 'and', 'add', 'at', 'due', 'done', 'home', 'page', 'move', 'delete',
+    'check', 'mark', 'put', 'set', 'pset', 'from', 'with', 'by', 'on', 'in', 'my', 'it', 'is', 'up', 'off', 'a', 'an', 'of',
+    'class', 'call', 'case', 'kiss', 'keys', 'kids', 'cats']);
+  // Real words that sound like "pset" but mean themselves ("discussion post 3").
+  const NOT_PSET = new Set(['post', 'posts', 'paste', 'past', 'pest', 'posit', 'passed', 'pissed', 'paused', 'pieced', 'pasta', 'pesto']);
+
+  /** Your classes: from Upcoming and Done, and any class codes written on Home ("COS 324"). */
+  function knownCourses(ctx) {
+    if (ctx._known) return ctx._known;
+    const set = new Map();
+    for (const c of ctx.courses || []) if (c) set.set(c.toUpperCase(), c);
+    for (const line of ctx.lines || []) {
+      const re = /\b([A-Za-z]{3})\s?-?(\d{3}[A-Za-z]?)\b/g;
+      let m;
+      while ((m = re.exec(line.text || ''))) {
+        if (NOT_COURSES.has(m[1].toLowerCase())) continue;
+        const code = m[1].toUpperCase() + ' ' + m[2].toUpperCase();
+        if (!set.has(code)) set.set(code, code);
+      }
+    }
+    ctx._known = [...set.values()];
+    return ctx._known;
+  }
+
+  function soundsLikeDepartment(words, dept) {
+    const said = words.join('');
+    if (NOT_A_DEPARTMENT.has(said)) return false;
+    if (said === dept.toLowerCase()) return true;
+    const alias = aliasCode(words.join(' '));
+    if (alias && alias.code === dept) return true;
+    const a = soundKey(said), b = soundKey(dept);
+    if (!a || !b) return false;
+    return a === b || (a[0] === b[0] && Math.min(a.length, b.length) >= 2 && editDistance(a, b) <= 1);
+  }
+
+  /** "coast through 24" → "cos 324" when you take COS 324; "pizza at 3 for cos 324" → "pset 3 for cos 324". */
+  function fixSounds(s, ctx) {
+    let tokens = s.split(' ');
+    let hasCourse = false;
+    for (const course of knownCourses(ctx)) {
+      const m = /^([A-Za-z]{3}) (\d{3})/.exec(course.toUpperCase());
+      if (!m) continue;
+      const [, dept, number] = m;
+      for (let i = 0; i < tokens.length; i++) {
+        for (const span of [1, 2]) {
+          const words = tokens.slice(i, i + span);
+          if (words.length < span || words.some((w) => /\d/.test(w))) continue;
+          if (!soundsLikeDepartment(words, dept)) continue;
+          let digits = '';
+          let j = i + span;
+          while (j < tokens.length && digits.length < 3) {
+            const t = tokens[j];
+            const d = /^\d+$/.test(t) ? t : DIGIT_SOUNDS[t];
+            if (d == null) break;
+            digits += d;
+            j += 1;
+          }
+          if (digits !== number || /^(?:am|pm|o'?clock)$/.test(tokens[j] || '')) continue;
+          tokens = [...tokens.slice(0, i), dept.toLowerCase(), number, ...tokens.slice(j)];
+          hasCourse = true;
+          break;
+        }
+      }
+    }
+    if (!hasCourse) hasCourse = !!findCourse(tokens.join(' '), ctx, { allowBare: false });
+    // "pset": one to three words that sound like it, then a number.
+    for (let i = 0; i < tokens.length; i++) {
+      for (const span of [3, 2, 1]) {
+        const words = tokens.slice(i, i + span);
+        const next = tokens[i + span];
+        if (words.length < span || !next || !/^\d+$/.test(next) || words.some((w) => /\d/.test(w))) continue;
+        if (words[0] === 'pset' || (span === 1 && NOT_PSET.has(words[0]))) continue;
+        if (words.some((w) => ['to', 'for', 'add', 'the', 'and', 'due', 'move', 'delete', 'check'].includes(w))) continue;
+        const endsLikeSet = /^(?:set|sets|sat|sit)$/.test(words[words.length - 1]);
+        if (soundKey(words.join('')) === 'pst' && (hasCourse || endsLikeSet)) {
+          tokens = [...tokens.slice(0, i), 'pset', ...tokens.slice(i + span)];
+          break;
+        }
+      }
+    }
+    return tokens.join(' ');
+  }
+
   // ---------- Classes ----------
 
   const COURSE_RE = /\b([a-z]{3})\s?-?(\d{3}[a-z]?)\b/g;
 
   /** The class mentioned in text, as "MAT 202" (or a department you have a class in, like "COS"). */
   function findCourse(text, ctx, { allowBare = true } = {}) {
-    const known = (ctx.courses || []).filter(Boolean);
+    const known = knownCourses(ctx);
     COURSE_RE.lastIndex = 0;
     let match;
     while ((match = COURSE_RE.exec(text))) {
@@ -680,6 +787,7 @@
     if (p.length >= 3 && t.length >= 3 && (t.startsWith(p) || p.startsWith(t))) return 0.75;
     const d = editDistance(p, t);
     if (d === 1 && Math.min(p.length, t.length) >= 4) return 0.8;
+    if (p.length >= 4 && t.length >= 4 && soundKey(p) === soundKey(t)) return 0.8;
     if (d === 2 && Math.min(p.length, t.length) >= 7) return 0.6;
     return 0;
   }
@@ -888,6 +996,7 @@
       .replace(/[,\s]+(?:please|thanks|thank you|for me)$/, '')
       .replace(/\s*,\s*/g, ', ').replace(/(?:,\s*)+$/, '').replace(/^,\s*/, '').replace(/\s+/g, ' ').trim();
     if (!s) return { actions: [{ op: 'none', say: 'Didn’t catch anything.' }] };
+    s = fixSounds(s, ctx);
 
     // Undo.
     if (/^(?:undo|undo (?:that|it|the last (?:one|thing|change)|last)|never ?mind|scratch that|take (?:that|it) back|cancel that|revert(?: that)?|go back|oops|whoops|my bad|wait no|no undo that)$/.test(s)) {
@@ -1500,8 +1609,17 @@
   const VERB_START = "(?:add|create|move|delete|remove|mark|check|uncheck|put|send|finish|complete|rename|change|push|reschedule|clear|cross|undo|set|take|get rid of|drop|erase|schedule|remind me|i finished|i'm done with|show|go to|bring|restore|postpone|extend|delay|cancel)";
 
   /** "add pset 12 … and then move study for cos to done" → two commands. */
+  /** Dots a speech model writes that aren't the end of a sentence: "11:59 p.m. thursday", "C.O.S. 324", "no. 3", "…". */
+  function tidySpoken(text) {
+    return String(text || '')
+      .replace(/\u2026|\.{3,}/g, ' ')
+      .replace(/(\d|\s|^)([ap])\.\s?m\.(?=\s|$|[,;:!?)])/gi, '$1$2m')
+      .replace(/\b(?:[a-z]\.){2,}/gi, (m) => m.replace(/\./g, ''))
+      .replace(/\b(?:no|nr)\.\s*(?=\d)/gi, 'number ');
+  }
+
   function clauses(text) {
-    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    const s = tidySpoken(text).replace(/\s+/g, ' ').trim();
     if (!s) return [];
     const onlyWakeWords = /^(?:(?:hey|hi|ok(?:ay)?|um+|uh+|so|please|deadlines?|jarvis|siri)[\s,]*)+$/i;
     return s
@@ -1518,6 +1636,33 @@
   }
 
   function clausesJSON(text) { return JSON.stringify(clauses(text)); }
+
+  /**
+   * Words to prime an on-device speech model with (Whisper reads this as text it just heard): your classes, the names
+   * of what's on your lists, and the words commands use, so it writes "pset 3 for COS 324" and not "piece set 3 for cause".
+   */
+  function hints(ctx) {
+    ctx = ctx || {};
+    const classes = knownCourses(ctx).slice(0, 16);
+    const names = [];
+    const seen = new Set();
+    const add = (value) => {
+      const name = String(value || '').replace(/\s+/g, ' ').trim();
+      if (!name || name.length > 40 || seen.has(name.toLowerCase())) return;
+      seen.add(name.toLowerCase());
+      names.push(name);
+    };
+    for (const a of ctx.assignments || []) if (!a.done) add(a.title);
+    for (const line of ctx.lines || []) if (line.kind === 'todo' && !line.checked) add(line.text);
+    let text = 'Pset 3 for ' + (classes[0] || 'COS 324') + ' due Thursday at 11:59 pm. Move it to Home, Upcoming or Done.';
+    if (classes.length) text += ' Classes: ' + classes.join(', ') + '.';
+    let list = '';
+    for (const name of names) {
+      if (text.length + list.length + name.length > 560) break;
+      list += (list ? ', ' : ' ') + name;
+    }
+    return text + (list ? list + '.' : '');
+  }
 
   /** Of the speech recognizer's guesses, the one that makes the most sense as commands for your lists. */
   function best(alternatives, ctx) {
@@ -1540,5 +1685,5 @@
     try { return best(JSON.parse(alternativesJSON || '[]'), JSON.parse(contextJSON || '{}')); } catch (error) { return ''; }
   }
 
-  root.DeadlinesVoice = { version: 1, clauses, clausesJSON, understand, understandJSON, best, bestJSON, describeDue, normalize, parseWhen, canon, fit };
+  root.DeadlinesVoice = { version: 2, clauses, clausesJSON, understand, understandJSON, best, bestJSON, describeDue, normalize, parseWhen, canon, fit, hints };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

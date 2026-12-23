@@ -1,7 +1,8 @@
 // Keeps Deadlines opening when the phone has no signal: the page and the Firebase code are saved on the phone.
 // Your deadlines themselves are kept by Firebase's offline storage, and changes sync once you're back online.
+// The on-device voice model is saved separately (in "transformers-cache") and this file never deletes it.
 
-const CACHE = 'deadlines-v1';
+const CACHE = 'deadlines-v2';
 const FILES = ['./', './index.html', './commands.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -12,7 +13,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      // Only this page's own older copies: the voice model's files stay.
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('deadlines-') && key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -22,8 +24,10 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
 
-  // Firebase's code: each version's files never change, so keep them.
-  if (url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) {
+  // Firebase's code, and the on-device voice library: each version's files never change, so keep them.
+  // (The voice library is saved only once you've turned on-device voice on.)
+  if ((url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/'))
+    || (url.hostname === 'cdn.jsdelivr.net' && url.pathname.startsWith('/npm/@huggingface/transformers@'))) {
     event.respondWith(
       caches.open(CACHE).then(async (cache) => {
         const saved = await cache.match(request);
